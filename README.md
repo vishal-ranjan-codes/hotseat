@@ -62,8 +62,9 @@ node install.mjs
 
 That one command links this folder into every platform skills folder that already
 exists on the machine (a directory junction on Windows — no admin rights needed):
-`~/.claude/skills`, `~/.agents/skills`, `~/.gemini/skills`, `~/.cursor/skills`,
-`~/.copilot/skills`, `~/.qoder/skills`, and the project-level variants. `--all` also
+`~/.claude/skills`, `~/.codex/skills`, `~/.agents/skills`, `~/.gemini/config/skills`,
+`~/.gemini/skills`, `~/.cursor/skills`, `~/.copilot/skills`, `~/.qoder/skills`, and the
+project-level variants. `--all` also
 creates roots for installed platforms that have none yet, `--copy` copies the files
 instead of linking, `--dry-run` prints the plan without changing anything, and
 `--uninstall` removes only what the installer created. Manual install works too and
@@ -79,13 +80,13 @@ Where each agent looks, and how to start a grill once it is there:
 | Agent | User-level folder | Project-level folder | Start a grill |
 |---|---|---|---|
 | Claude Code | `~/.claude/skills/` | `.claude/skills/` | `/hotseat <topic>` |
-| Codex (CLI, IDE) | `~/.agents/skills/` | `.agents/skills/` | `$hotseat <topic>` |
-| Gemini CLI | `~/.gemini/skills/` or `~/.agents/skills/` | `.gemini/skills/` or `.agents/skills/` | say "hotseat: <topic>"; accept the activation prompt |
+| Codex (CLI, IDE) | `~/.codex/skills/` or `~/.agents/skills/` | `.agents/skills/` | `$hotseat <topic>` |
+| Gemini CLI / Anti Gravity | `~/.gemini/config/skills/`, `~/.gemini/skills/`, or `~/.agents/skills/` | `.gemini/skills/` or `.agents/skills/` | say "hotseat: <topic>"; accept the activation prompt |
 | Cursor | `~/.cursor/skills/` or `~/.agents/skills/` (also `~/.claude/skills/`) | `.cursor/skills/` or `.agents/skills/` | `/hotseat <topic>` in Agent chat |
 | GitHub Copilot (CLI, VS Code, JetBrains) | `~/.copilot/skills/` or `~/.agents/skills/` | `.github/skills/`, `.claude/skills/`, or `.agents/skills/` | say "hotseat: <topic>" |
 | Any other agent that reads `SKILL.md` | its skills folder | | say "hotseat: <topic>" |
 
-Paths are from each product's documentation as of late 2026; `/skills` (Codex, Gemini
+Paths are from each product's documentation and verified installs as of late 2026; `/skills` (Codex, Gemini
 CLI) or the agent's skill picker will show whether the install landed. The skill's
 description names the phrase "hotseat", so plain language works on every agent.
 

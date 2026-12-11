@@ -28,7 +28,9 @@ const home = os.homedir();
 const cwd = process.cwd();
 const roots = [
   ["Claude Code", path.join(home, ".claude", "skills")],
+  ["Codex", path.join(home, ".codex", "skills")],
   ["Codex/Gemini/Cursor/Copilot", path.join(home, ".agents", "skills")],
+  ["Anti Gravity", path.join(home, ".gemini", "config", "skills")],
   ["Gemini CLI", path.join(home, ".gemini", "skills")],
   ["Cursor", path.join(home, ".cursor", "skills")],
   ["GitHub Copilot", path.join(home, ".copilot", "skills")],
