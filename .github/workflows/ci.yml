@@ -1,0 +1,43 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Syntax-check every script
+        run: |
+          for f in server.mjs markdown.mjs install.mjs test/*.mjs design/record-demo.mjs; do
+            node --check "$f"
+          done
+      - name: The page stays dependency-free
+        run: |
+          if grep -En "src=[\"']http|href=[\"']http|fonts\.googleapis|fetch\s*\(\s*[\"']https?://|url\(\s*[\"']?https?://|@import" page.html; then
+            echo "page.html must not fetch external resources (system fonts only, works offline)"
+            exit 1
+          fi
+
+  unit:
+    name: unit (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --test test/*.test.mjs

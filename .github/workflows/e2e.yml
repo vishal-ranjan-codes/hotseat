@@ -1,0 +1,38 @@
+name: E2E
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  suites:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm install --no-save @playwright/test@1
+      - run: npx playwright install --with-deps chromium
+      - name: page
+        run: node test/page.e2e.mjs
+      - name: chat
+        run: node test/chat.e2e.mjs
+      - name: keyboard
+        run: node test/keyboard.e2e.mjs
+      - name: split-patch
+        run: node test/split-patch.e2e.mjs
+      - name: sse-fallback
+        run: node test/sse-fallback.e2e.mjs
+      - name: listener
+        run: node test/listener.e2e.mjs
+      - name: subagent-toggle
+        run: node test/subagent-toggle.e2e.mjs
+      - name: manual-visual
+        run: node test/manual-visual.e2e.mjs
