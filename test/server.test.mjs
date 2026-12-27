@@ -477,7 +477,7 @@ test("listener: a serve whose output is piped to a reader (a Monitor) is itself 
   assert.equal(l.via, "serve");
 });
 
-test("serve: reuses the last port from server.json, falls back to ephemeral when it is taken; --port wins", async (t) => {
+test("serve: reuses the last port from server.json, walks the preferred range when it is taken; --port wins", async (t) => {
   const { session } = newSession(tmp("grill-p-"));
   const s1 = await startServe(session); t.after(s1.stop);
   const port = Number(new URL(s1.ready.url).port);

@@ -34,8 +34,8 @@ async function startServe(session, extra = []) {
   const stop = () => new Promise((res) => { if (child.exitCode !== null || child.signalCode !== null) return res(); child.on("exit", res); child.kill(); });
   return { child, ready, out, stop };
 }
-const detach = (session, extra = []) =>
-  spawnSync(process.execPath, [SERVER, "serve", "--session", session, "--detach", ...extra], { env, encoding: "utf8", timeout: 15000 });
+const detach = (session, extra = [], envOverride = {}) =>
+  spawnSync(process.execPath, [SERVER, "serve", "--session", session, "--detach", ...extra], { env: { ...env, ...envOverride }, encoding: "utf8", timeout: 15000 });
 // A pid that is verifiably dead: spawn a process that exits immediately and use its pid.
 const deadPid = () => spawnSync(process.execPath, ["-e", ""], { timeout: 15000 }).pid;
 const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -125,4 +125,27 @@ test("doctor: --url probes the given server and names a reachable one", async (t
   const bad = doctor(["--url", "http://127.0.0.1:1/"]);
   assert.equal(bad.code, 1);
   assert.match(bad.out, /url: nothing answers/);
+});
+
+// ---- preferred port range ----
+test("ports: serve takes GRILL_PORT_BASE and walks the range before going ephemeral", async (t) => {
+  const { session } = newSession(tmp("grill-ports-"));
+  t.after(killSessionServer(session));
+  const { createServer } = await import("node:net");
+  const base = 30000 + Math.floor(Math.random() * 2000) * 2;
+  const first = detach(session, [], { GRILL_PORT_BASE: String(base) });
+  assert.equal(first.status, 0, first.stderr);
+  assert.equal(new URL(JSON.parse(first.stdout.trim()).url).port, String(base), "a free base is taken exactly");
+  await killSessionServer(session)();
+  // The OS can release a killed server's socket a beat after its pid is gone; retry the bind.
+  const blocker = createServer();
+  for (let i = 0; ; i++) {
+    try { await new Promise((res, rej) => { const onErr = (e) => rej(e); blocker.once("error", onErr); blocker.listen(base, "127.0.0.1", () => { blocker.off("error", onErr); res(); }); }); break; }
+    catch (e) { if (i >= 20) throw e; await sleep(100); }
+  }
+  t.after(() => blocker.close());
+  const second = detach(session, [], { GRILL_PORT_BASE: String(base) });
+  assert.equal(second.status, 0, second.stderr);
+  const port = Number(new URL(JSON.parse(second.stdout.trim()).url).port);
+  assert.ok(port > base && port < base + 48, `walks the range past the blocked base, got ${port}`);
 });

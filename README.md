@@ -196,7 +196,9 @@ node server.mjs patch    --session DIR [--file P]              apply a JSON patc
 usable opener the URL on stdout is the way in). `--detach` runs the same server in the
 background with its output in `serve.log`; a server already running for the session is
 reported instead of doubled. `patch` prints one short summary line, never the state; a
-bad patch exits non-zero and leaves the file untouched.
+bad patch exits non-zero and leaves the file untouched. Ports are stable by default:
+`serve` prefers 7717–7764 (`GRILL_PORT_BASE` moves the window) after the port it used
+last time, so the browser's one-time localhost approval survives every restart.
 
 ## Security
 

@@ -5,8 +5,10 @@
 //   serve    --session DIR [--port N] [--host ADDR | --lan] [--open | --open-command P] [--detach]
 //                                                   serve the page; append each Send to events.jsonl AND print the same
 //                                                   line to stdout (this process is the agent's Monitor command).
-//                                                   Without --port it retries the port it used last time, then falls
-//                                                   back to an ephemeral one, so an open tab survives a restart.
+//                                                   Without --port it retries the port it used last time, then
+//                                                   walks the GRILL_PORT_BASE range (default 7717, 48 ports),
+//                                                   then an ephemeral one: a stable port keeps the browser's
+//                                                   localhost approval valid and an open tab survives a restart.
 //                                                   Loopback is the default: --lan listens on all interfaces and
 //                                                   prints a LAN URL next to the localhost one; --host ADDR is the
 //                                                   escape hatch. --open attempts to open the live page in a browser
@@ -423,11 +425,22 @@ function cmdServe(o) {
     json(res, 404, { error: "not found" });
   });
   // Port choice: an explicit --port wins; otherwise retry last time's port (so an open tab
-  // just resumes polling after a restart) and fall back to ephemeral if it is taken.
+  // just resumes polling after a restart), then walk the preferred range from GRILL_PORT_BASE
+  // (default 7717, 48 ports wide). A stable port keeps the browser's localhost approval valid
+  // across sessions; the ephemeral fallback is the last resort.
   const explicit = o.port !== undefined && o.port !== true;
-  let attempt = explicit ? Number(o.port) : rememberedPort(serverFile);
+  const rawBase = Number(process.env.GRILL_PORT_BASE);
+  const base = Number.isInteger(rawBase) && rawBase > 0 && rawBase <= 65000 ? rawBase : 7717;
+  const fallbacks = [];
+  if (!explicit) {
+    const remembered = rememberedPort(serverFile);
+    if (remembered) fallbacks.push(remembered);
+    for (let p = base; p < base + 48; p++) if (!fallbacks.includes(p)) fallbacks.push(p);
+    fallbacks.push(0); // the whole range is taken: let the OS pick
+  }
+  let attempt = explicit ? Number(o.port) : fallbacks.shift();
   srv.on("error", (e) => {
-    if (!srv.listening && !explicit && attempt !== 0 && e.code === "EADDRINUSE") { attempt = 0; srv.listen(0, host); return; }
+    if (!srv.listening && !explicit && e.code === "EADDRINUSE" && fallbacks.length) { attempt = fallbacks.shift(); srv.listen(attempt, host); return; }
     die(`server error: ${e.message}`, 1);
   });
   srv.on("listening", () => {
