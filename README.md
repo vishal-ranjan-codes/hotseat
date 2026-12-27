@@ -66,8 +66,9 @@ exists on the machine (a directory junction on Windows — no admin rights neede
 `~/.gemini/skills`, `~/.cursor/skills`, `~/.copilot/skills`, `~/.qoder/skills`, and the
 project-level variants. `--all` also
 creates roots for installed platforms that have none yet, `--copy` copies the files
-instead of linking, `--dry-run` prints the plan without changing anything, and
-`--uninstall` removes only what the installer created. Manual install works too and
+instead of linking, `--dry-run` prints the plan without changing anything, `--host`
+registers the [host-side launcher](#host-side-launcher-backup), and `--uninstall` removes
+only what the installer created. Manual install works too and
 keeps `git pull` as the update path:
 
 ```sh
