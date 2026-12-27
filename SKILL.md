@@ -542,6 +542,18 @@ after each such kill. The revival only lands when the next wait starts, so the p
 calm "the agent is handling your send" banner through the gap; the held server of step 1 is
 what removes the gap entirely.
 
+The same split applies to the wait. Where a tool call can run in the background and the harness
+wakes you when it ends (Anti Gravity's background `run_command`, Claude Code background shells),
+wake per send with one backgrounded wait: issue `wait --session <session> --after <handled>
+--serve --timeout 480` as its own call, do nothing else in that call, and when it wakes with a
+send, handle it, ack it, and issue the next wait as a fresh background call. Being woken by the
+send beats polling for it, and one `wait` per call is what keeps the ack prompt. Never chain
+`pending` and `wait` in one call: the call returns only when its last command exits, so the
+pending output you must drain arrives stuck behind a wait that had nothing to wait for. Where
+the harness cannot keep a backgrounded call alive, run the wait in the foreground with a short
+`--timeout` — 3 or 4 seconds — so the call returns often enough to notice a user message or a
+finished draw.
+
 Keep this loop active in the current agent turn:
 
 1. On entry and on resume run `node $SKILL/server.mjs pending --session <session>` and drain
@@ -555,12 +567,14 @@ Keep this loop active in the current agent turn:
    `handled` from your patch, not the last sequence merely seen.
    `--timeout` (default 480) bounds how long that wait *process* sits idle before exiting 3;
    it prints the send and exits the moment one lands, so a long idle timeout never delays
-   delivery. It is not how long one tool call should block: if the shell tool yields a
-   running process or session ID, keep that single wait alive and poll it in bounded steps
-   (60 seconds or less, within the harness's limits) so user input and draw completions are
-   still handled promptly. Never start a second waiter for the same session. Pass a short
-   `--timeout` only when the harness cannot keep a yielded process between calls and each
-   wait must run to completion in the foreground.
+   delivery. It is not how long one tool call should block. Background it and be woken, if the
+   harness supports that (the shape above); otherwise, if the shell tool yields a running
+   process or session ID, keep that single wait alive and poll it in bounded steps (60 seconds
+   or less, within the harness's limits) so user input and draw completions are still handled
+   promptly. Never start a second waiter for the same session, and never chain it after a
+   `pending` in one call. Pass a short `--timeout` — 3 or 4 — only when the harness can keep
+   neither a backgrounded call nor a yielded process, so each wait runs to completion in the
+   foreground.
 3. Exit 0 returns a send: handle it and acknowledge it atomically, then loop with the new
    `handled`. Exit 3 is an idle timeout: re-issue the wait. Other failures need inspection;
    recover if possible, otherwise report the inactive listener rather than silently exit.
