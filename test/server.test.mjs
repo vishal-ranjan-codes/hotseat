@@ -12,7 +12,9 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(here, "..", "server.mjs");
 const home = mkdtempSync(join(tmpdir(), "grill-home-"));
-const env = { ...process.env, GRILL_HOME: home };
+// Files run in parallel and every server walk is 48 ports wide, so each file gets its own slice
+// of the range: a shared slice lets one file's server take another file's port mid-test.
+const env = { ...process.env, GRILL_HOME: home, GRILL_PORT_BASE: "7717" };
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const run = (args, opts = {}) => execFileSync(process.execPath, [SERVER, ...args], { encoding: "utf8", env, ...opts }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +29,11 @@ function lineReader(stream) {
 async function startServe(session, extra = []) {
   const child = spawn(process.execPath, [SERVER, "serve", "--session", session, ...extra], { env, stdio: ["ignore", "pipe", "inherit"] });
   const out = lineReader(child.stdout);
-  const ready = JSON.parse(await out.nth(1));
+  // Fail loudly if serve dies before speaking: otherwise the test hangs until the runner timeout.
+  const ready = JSON.parse(await Promise.race([
+    out.nth(1),
+    new Promise((_, rej) => child.on("exit", (code, sig) => rej(new Error(`serve exited before its ready line (code ${code}, signal ${sig})`)))),
+  ]));
   const stop = () => new Promise((res) => { if (child.exitCode !== null || child.signalCode !== null) return res(); child.on("exit", res); child.kill(); });
   return { child, ready, out, stop };
 }
@@ -515,11 +521,27 @@ test("serve: reuses the last port from server.json, walks the preferred range wh
   const s2 = await startServe(session); t.after(s2.stop);
   assert.equal(s2.ready.url, s1.ready.url, "same port after restart");
   await s2.stop();
-  const blocker = createServer(); await new Promise((r) => blocker.listen(port, "127.0.0.1", r)); t.after(() => blocker.close());
+  // The OS can release a killed server's socket a beat after its pid is gone; retry the bind.
+  const blocker = createServer();
+  for (let i = 0; ; i++) {
+    try {
+      await new Promise((res, rej) => {
+        const onErr = (e) => rej(e);
+        blocker.once("error", onErr);
+        blocker.listen(port, "127.0.0.1", () => { blocker.off("error", onErr); res(); });
+      });
+      break;
+    } catch (e) {
+      if (i >= 20) throw e;
+      await sleep(100);
+    }
+  }
+  t.after(() => blocker.close());
   const s3 = await startServe(session); t.after(s3.stop);
   assert.notEqual(new URL(s3.ready.url).port, String(port), "falls back when the port is taken");
   assert.equal((await fetch(s3.ready.url + "state")).status, 200);
-  await s3.stop(); await new Promise((r) => blocker.close(r));
+  await s3.stop();
+  await new Promise((r) => blocker.close(r));
   const s4 = await startServe(session, ["--port", "0"]); t.after(s4.stop);
   assert.notEqual(new URL(s4.ready.url).port, String(port), "explicit --port 0 skips reuse");
 });

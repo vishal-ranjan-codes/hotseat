@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 const SERVER = join(here, "..", "server.mjs");
 const home = mkdtempSync(join(tmpdir(), "grill-home-"));
-const env = { ...process.env, GRILL_HOME: home };
+// Files run in parallel and every server walk is 48 ports wide, so each file gets its own slice
+// of the range: a shared slice lets one file's server take another file's port mid-test.
+const env = { ...process.env, GRILL_HOME: home, GRILL_PORT_BASE: "8317" };
 const tmp = (p) => mkdtempSync(join(tmpdir(), p));
 const run = (args, opts = {}) => execFileSync(process.execPath, [SERVER, ...args], { encoding: "utf8", env, ...opts }).trim();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -25,7 +27,11 @@ function lineReader(stream) {
 async function startServe(session, extra = []) {
   const child = spawn(process.execPath, [SERVER, "serve", "--session", session, ...extra], { env, stdio: ["ignore", "pipe", "inherit"] });
   const out = lineReader(child.stdout);
-  const ready = JSON.parse(await out.nth(1));
+  // Fail loudly if serve dies before speaking: otherwise the test hangs until the runner timeout.
+  const ready = JSON.parse(await Promise.race([
+    out.nth(1),
+    new Promise((_, rej) => child.on("exit", (code, sig) => rej(new Error(`serve exited before its ready line (code ${code}, signal ${sig})`)))),
+  ]));
   const stop = () => new Promise((res) => { if (child.exitCode !== null || child.signalCode !== null) return res(); child.on("exit", res); child.kill(); });
   return { child, ready, out, stop };
 }
