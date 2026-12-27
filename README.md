@@ -39,7 +39,7 @@ redraws it with the change asked for. Recorded against a real session by
   topic is a UI, a diagram otherwise, drawn by a subagent in the background so the
   interview goes on while it draws. Feedback redraws it; decisions that change what it
   shows mark it **Out of date** until you Regenerate.
-- **Finish** — writes the design doc (default `docs/<topic>-design.md`) with the durable
+- **Finish** — writes the design doc (default `docs/interviews/<slug>-design.md`) with the durable
   decisions locked away from the routine ones and the shared vocabulary up top.
 - **Instant updates** — everything the agent writes reaches the page over an event
   stream the moment it lands, with polling as an automatic fallback. Replies appear
@@ -94,10 +94,12 @@ description names the phrase "hotseat", so plain language works on every agent.
 What the agent needs at run time:
 
 - **A shell tool and Node 20+.** Agents with a persistent Monitor tool (Claude Code,
-  Qoder) are woken per Send by it. Agents without one use **wait mode**:
-  `serve --detach` starts the page server, and a foreground `wait` loop receives sends.
-  Follow [Wait mode](SKILL.md#wait-mode-agents-without-a-monitor-tool) for startup,
-  harness fallback, and turn-boundary requirements.
+  Qoder) are woken per Send by it. Agents without one use **wait mode**: `serve --detach`
+  starts the page server and a single `wait` per tool call receives sends — backgrounded so
+  the harness wakes the agent when a Send lands, held inside a long-lived shell call where
+  the harness sweeps detached children at call exit, or foreground with a short `--timeout`
+  when neither of those survives. Follow [Wait mode](SKILL.md#wait-mode-agents-without-a-monitor-tool)
+  for startup, harness fallback, and turn-boundary requirements.
 - **Optionally a subagent tool**, for Visualize — without one the agent draws inline.
 
 ## Use
@@ -131,7 +133,7 @@ change note. **Use subagent** is checked by default so hundreds of lines of mark
 out of the interview's context; once the grilling is done, untick it to draw inline
 (faster, at the cost of the markup landing in context). The choice is remembered per
 grill and applies to Visualize, Regenerate, feedback, and Finish reconciliation.
-Finish copies the final visual next to the design doc as `docs/<topic>-visual.html`.
+Finish copies the final visual next to the design doc as `docs/interviews/<slug>-visual.html`.
 
 **Finish grill** sends at once (after an inline confirm), including the same pending
 items as Send; the agent writes the design doc to the path shown in the header and
