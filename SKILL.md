@@ -524,7 +524,14 @@ home that outlives every tool call first:
 
 `--open` follows Start step 3's rule, so drop it on resume and with `--lan`. Never start
 `serve` as a harness background task or with a shell `&`: it can hold your turn so `wait`
-never runs. Verify the server with `url` and `doctor` as in Start steps 4–5. A live page
+never runs. Verify the server with `url` and `doctor` as in Start steps 4–5 — from a
+**second tool call**, never the call that started the server: some harnesses sweep away the
+processes a call left behind when that call exits (Anti Gravity's `run_command` does), which
+kills a detached `serve` the moment the starting call ends, and only the next call sees the
+death. If `url` then reports no running server, `--detach` cannot survive on this harness:
+fall back to step 1's held server in the long-lived call this harness does keep — a ChatGPT
+running shell session, a Codex shell, an Anti Gravity `run_command` with `IsDaemon: true` —
+and run `url` again from a further call to confirm it. A live page
 confirms the server is running, **not** that the agent is listening. See [Use](README.md#use)
 for the page's listener warning and `listenerOf` in `server.mjs` for its heartbeat grace
 period. Keep the gap between waits short.
