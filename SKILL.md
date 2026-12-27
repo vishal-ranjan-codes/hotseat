@@ -6,7 +6,9 @@ description: Run a hotseat — an intense design interview — on a local browse
 # hotseat
 
 `$SKILL` below means this skill's base directory (the folder holding this file). Everything is
-plain Node with no install step: `node $SKILL/server.mjs <command>`.
+plain Node with no install step: `node $SKILL/server.mjs <command>`. In a shell where `$SKILL`
+is not a defined variable (PowerShell reads env vars as `$env:SKILL`, never `$SKILL`),
+substitute the folder path.
 
 Two files carry a grill. `state.json` is **yours alone**: questions, recommendations, thread
 replies, statuses, agent status. `events.jsonl` is **the page's alone**: one line per Send.
@@ -43,13 +45,20 @@ tokens, paid again on every send. A patch carries only what changed. Below, "set
 ## Patching state.json
 
 ```sh
+node $SKILL/server.mjs patch --session <session> --file <patch.json>
+```
+
+Write the patch to `<patch.json>` first — any scratch path outside the session folder, deleted
+once it is applied. This is the recipe in every shell. bash and zsh have a shorthand that skips
+the temp file, a quoted heredoc (quoted, so the shell expands nothing inside it):
+
+```sh
 node $SKILL/server.mjs patch --session <session> <<'GRILL_PATCH'
 { …only what changed… }
 GRILL_PATCH
 ```
 
-The delimiter is quoted, so the shell expands nothing inside it. (`--file <path>` reads the
-patch from a file instead, for harnesses where heredocs are awkward.) It merges the patch,
+PowerShell 5.1 has no heredoc: always use `--file` there. The command merges the patch,
 validates the result, and swaps the file in atomically, so the page sees one consistent
 update per patch. It works whether or not `serve` is running. It prints one line,
 `{"ok":true,"questions":12,"open":3,"handled":14,"bytes":41233}`, never the state. A bad
@@ -78,10 +87,9 @@ wins; give one only when copying it from a send line (a user's thread message ta
 send's `at`).
 
 A typical send (Q2 answered, a reply in Q4's thread, one new question) is two patches —
-the ack patch goes out as soon as the replies are drafted:
+the ack patch goes out as soon as the replies are drafted. Write it to `ack.json`:
 
-```sh
-node $SKILL/server.mjs patch --session <session> <<'GRILL_PATCH'
+```json
 {
   "agent": { "status": "waiting", "handled": 5, "roundPending": 5 },
   "questions": [
@@ -91,13 +99,15 @@ node $SKILL/server.mjs patch --session <session> <<'GRILL_PATCH'
       { "who": "agent", "text": "localStorage is per browser profile, so a second browser or a cleared profile loses them. The session folder survives both, at the cost of one more file." } ] }
   ]
 }
-GRILL_PATCH
 ```
 
-and the round patch follows when the question is written:
-
 ```sh
-node $SKILL/server.mjs patch --session <session> <<'GRILL_PATCH'
+node $SKILL/server.mjs patch --session <session> --file ack.json
+```
+
+and the round patch follows when the question is written (`round.json`):
+
+```json
 {
   "agent": { "roundPending": null },
   "questions": [
@@ -111,7 +121,10 @@ node $SKILL/server.mjs patch --session <session> <<'GRILL_PATCH'
       "rec": { "option": "A", "why": "A row owning its count needs no join, and one bad device cannot starve the rest. Its weakest axis is risk: there is no global cap." } }
   ]
 }
-GRILL_PATCH
+```
+
+```sh
+node $SKILL/server.mjs patch --session <session> --file round.json
 ```
 
 ## Start (`/hotseat <topic>`, `$hotseat <topic>`, or "hotseat: <topic>")
