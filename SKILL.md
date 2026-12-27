@@ -495,8 +495,11 @@ if a server for the session is already running it says so (`"already": true`) in
 starting another. Never start `serve` as a harness background task or with a shell `&`: it
 can hold your turn so `wait` never runs. Verify it with `url` and `doctor` as in Start
 steps 4–5. If the harness
-terminates detached children, keep `serve` in a harness-managed running shell session that
-lets you continue calling tools while it runs, and verify `url` again. A live page confirms
+terminates detached children when the launching shell exits (ChatGPT desktop does), every
+wait must run with `--serve` (step 2): it revives the page server after each such kill, so
+the grill never sits with no page. Where even that is not enough, hold `serve` in the
+foreground of a harness-managed running shell session that stays alive between your tool
+calls, instead of `--detach`, and verify `url` again. A live page confirms
 the server is running, **not** that the agent is listening. See [Use](README.md#use) for the
 page's listener warning and `listenerOf` in `server.mjs` for its heartbeat grace period.
 Keep the gap between waits short.
@@ -508,8 +511,10 @@ Keep this loop active in the current agent turn:
    "Handling a send", with one ack patch at the end whose `agent.handled` is the last seq
    (and one round patch after it when warranted) — never a new question round per queued
    send.
-2. Run `node $SKILL/server.mjs wait --session <session> --after <agent.handled>`.
-   Use the last acknowledged `handled` from your patch, not the last sequence merely seen.
+2. Run `node $SKILL/server.mjs wait --session <session> --after <agent.handled> --serve`.
+   `--serve` starts the page server if none is up and revives one the harness killed,
+   silently and without touching stdout, which stays send-only. Use the last acknowledged
+   `handled` from your patch, not the last sequence merely seen.
    `--timeout` (default 480) bounds how long that wait *process* sits idle before exiting 3;
    it prints the send and exits the moment one lands, so a long idle timeout never delays
    delivery. It is not how long one tool call should block: if the shell tool yields a

@@ -17,8 +17,11 @@
 //                                                   For --detach startup and reuse, see SKILL.md (Wait mode).
 //   sessions [--all]                                list this project's sessions (newest first; --all adds finished ones)
 //   pending  --session DIR                          print every Send past agent.handled (replay on resume)
-//   wait     --session DIR [--after N] [--timeout S] block until a Send newer than seq N lands, print it, exit 0
-//                                                   (exit 3 on timeout) — for agents without a Monitor tool
+//   wait     --session DIR [--after N] [--timeout S] [--serve]
+//                                                   block until a Send newer than seq N lands, print it, exit 0
+//                                                   (exit 3 on timeout) — for agents without a Monitor tool.
+//                                                   --serve also keeps the page server running: it starts one if
+//                                                   needed and revives one the harness killed
 //   url      --session DIR [--timeout S] [--all]    print the running server's url (from server.json);
 //                                                   --all also prints the LAN URL when the server exposes one
 //   doctor   [--session DIR | --url URL]            preflight and diagnostics: proves this sandbox can
@@ -557,6 +560,13 @@ async function serveDetached(session) {
 }
 
 // ---- wait (blocking, for agents without a Monitor tool) ----
+// --serve keeps the page server alive alongside the wait: harnesses that kill detached children
+// (ChatGPT desktop, when the launching shell exits) leave a grill with no page after every turn.
+// The relaunch is `serve --detach` as its own fire-and-forget child — it does the HTTP identity
+// check and refuses to double-launch or write over an unverifiable one — so this process never
+// holds a socket and its stdout stays send-only. The first ensure runs at startup, so a wait
+// that finds no page still brings one up.
+const SERVE_ENSURE_MS = 5000;
 function cmdWait(o) {
   const session = mustSession(o);
   const events = path.join(session, "events.jsonl");
@@ -568,6 +578,9 @@ function cmdWait(o) {
   // The heartbeat tells the page an agent is listening (see listenerOf). A failed write only
   // costs one beat, so it never stops the wait.
   const listenerFile = path.join(session, "listener.json");
+  const keepServer = Boolean(o.serve);
+  let lastEnsure = -Infinity;
+  let spawning = false;
   let beat = 0;
   const tick = () => {
     if (Date.now() - beat >= HEARTBEAT_MS) {
@@ -578,6 +591,14 @@ function cmdWait(o) {
       if ((Number(ev.seq) || 0) > after) { process.stdout.write(line + "\n"); process.exit(0); }
     }
     if (Date.now() >= deadline) process.exit(3);
+    if (keepServer && !spawning && Date.now() - lastEnsure >= SERVE_ENSURE_MS) {
+      lastEnsure = Date.now();
+      spawning = true;
+      const child = spawn(process.execPath, [SELF, "serve", "--session", session, "--detach"], { stdio: "ignore", windowsHide: true });
+      const done = () => { spawning = false; };
+      child.on("exit", done); child.on("error", done);
+      child.unref();
+    }
     setTimeout(tick, 250);
   };
   tick();

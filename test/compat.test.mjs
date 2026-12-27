@@ -149,3 +149,27 @@ test("ports: serve takes GRILL_PORT_BASE and walks the range before going epheme
   const port = Number(new URL(JSON.parse(second.stdout.trim()).url).port);
   assert.ok(port > base && port < base + 48, `walks the range past the blocked base, got ${port}`);
 });
+
+// ---- wait --serve ----
+test("wait --serve: brings the page server up and revives one the harness killed", async (t) => {
+  const { session } = newSession(tmp("grill-ws-"));
+  const w = spawn(process.execPath, [SERVER, "wait", "--session", session, "--after", "0", "--timeout", "60", "--serve"], { env, stdio: ["ignore", "pipe", "inherit"] });
+  const out = lineReader(w.stdout);
+  t.after(async () => { try { w.kill(); } catch { /* gone */ } await killSessionServer(session)(); });
+  const answered = async () => {
+    try {
+      const s = JSON.parse(readFileSync(serverFile(session), "utf8"));
+      if (!s.url || !s.pid) return null;
+      const r = await fetch(s.url + "listener", { signal: AbortSignal.timeout(1000) });
+      return r.ok ? s : null;
+    } catch { return null; }
+  };
+  let first = null;
+  for (let i = 0; i < 100 && !first; i++) { first = await answered(); if (!first) await sleep(100); }
+  assert.ok(first, "the page server came up under wait --serve");
+  await killPid(first.pid);
+  let second = null;
+  for (let i = 0; i < 150 && !(second && second.pid !== first.pid); i++) { await sleep(100); second = await answered(); }
+  assert.ok(second && second.pid !== first.pid, "a killed page server is revived with a fresh pid");
+  assert.equal(out.lines.length, 0, "stdout stays send-only while the server is tended");
+});
