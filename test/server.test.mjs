@@ -368,6 +368,13 @@ test("serve --detach: starts a background server, prints its ready line and exit
   assert.equal(restarted.url, ready.url, "a restart reuses the last port, so an open tab resumes");
   assert.notEqual(restarted.pid, ready.pid);
   assert.equal(restarted.already, undefined);
+
+  // serve.log appends per start: the restart must not wipe the first server's record.
+  const log = readFileSync(join(session, "serve.log"), "utf8");
+  assert.match(log, /--- serve started [^\n]+ pid \d+ ---/, "each start is marked in serve.log");
+  assert.equal((log.match(/--- serve started /g) || []).length, 2, "two starts, two markers: the log is appended, not truncated");
+  assert.ok(log.includes(`pid ${restarted.pid} ---`), "the marker names the server's pid");
+  assert.match(log, /"type":"send","seq":1/, "the first server's output survives the restart");
 });
 
 test("serve --detach: a server that cannot start exits non-zero with one line naming serve.log, and leaves nothing running", async (t) => {

@@ -536,17 +536,24 @@ async function serveDetached(session) {
   const log = path.join(session, "serve.log");
   const running = await runningServer(session);
   if (running) return print({ type: "ready", url: running.url, session, ...(running.lanUrl ? { lanUrl: running.lanUrl } : {}), pid: running.pid, log, already: true });
-  const out = fs.openSync(log, "w");
+  // Append: the log is the death/revive record of this failure class (a harness killing detached
+  // children), and a truncate per spawn would wipe every earlier server's story.
+  const out = fs.openSync(log, "a");
+  const logFrom = fs.fstatSync(out).size;
   // windowsHide: no console window on Windows. detached: its own process group (POSIX: a new
   // session, so a closing terminal's SIGHUP does not reach it).
   const child = spawn(process.execPath, [SELF, ...process.argv.slice(2).filter((a) => a !== "--detach")],
     { detached: true, stdio: ["ignore", out, out], windowsHide: true });
+  fs.writeSync(out, `--- serve started ${new Date().toISOString()} pid ${child.pid} ---\n`);
   fs.closeSync(out);
   let exited = null;
   child.on("exit", (code, signal) => { exited = signal || `exit ${code}`; });
   child.on("error", (e) => { exited = e.message; });
   const lastLogLine = () => {
-    try { return (fs.readFileSync(log, "utf8").trim().split("\n").pop() || "").replace(/^grill: /, ""); } catch { return ""; }
+    try {
+      const lines = fs.readFileSync(log).subarray(logFrom).toString("utf8").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("--- serve started"));
+      return (lines.pop() || "").replace(/^grill: /, "");
+    } catch { return ""; }
   };
   const fail = (why) => { const last = oneLine(lastLogLine()); die(`serve --detach: ${why}${last ? `: ${last}` : ""}; see ${log}`, 1); };
   const deadline = Date.now() + 10_000;
