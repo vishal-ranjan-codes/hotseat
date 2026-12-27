@@ -523,8 +523,8 @@ test("sessions: lists this project's sessions newest first, unfinished by defaul
 
   const lines = run(["sessions"], { cwd }).split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(lines.map((l) => l.session), [b.session, a.session]);
-  assert.deepEqual(lines[0], { session: b.session, id: b.id, topic: "Second topic", intent: "", doc: "", created: sb.created, finished: null, open: 2, answered: 1, handled: 2, lastSeq: 3 });
-  assert.deepEqual(lines[1], { session: a.session, id: a.id, topic: "First topic", intent: "", doc: "", created: stateOf(a.session).created, finished: null, open: 0, answered: 0, handled: 0, lastSeq: 0 });
+  assert.deepEqual(lines[0], { session: b.session, id: b.id, topic: "Second topic", intent: "", doc: "docs/interviews/second-topic-design.md", created: sb.created, finished: null, open: 2, answered: 1, handled: 2, lastSeq: 3 });
+  assert.deepEqual(lines[1], { session: a.session, id: a.id, topic: "First topic", intent: "", doc: "docs/interviews/first-topic-design.md", created: stateOf(a.session).created, finished: null, open: 0, answered: 0, handled: 0, lastSeq: 0 });
   const all = run(["sessions", "--all"], { cwd }).split("\n").map((l) => JSON.parse(l));
   assert.deepEqual(all.map((l) => l.session), [c.session, b.session, a.session]);
   assert.deepEqual(all[0].finished, { doc: "docs/x.md", at: "y" });
@@ -548,6 +548,24 @@ test("new --intent is stored and listed; patch replaces it whole; non-string int
   applied(session, { intent: null });
   assert.ok(!("intent" in stateOf(session)));
   rejected(session, { intent: 12 }, /intent/);
+});
+
+test("new: the doc defaults to docs/interviews/<slug>-design.md; an explicit --doc wins", () => {
+  const cwd = tmp("grill-doc-");
+  const slug = (topic) => JSON.parse(run(["new", "--topic", topic], { cwd })).doc;
+  assert.equal(slug("Fonts"), "docs/interviews/fonts-design.md");
+  assert.equal(slug("Who owns the retry budget?"), "docs/interviews/who-owns-the-retry-budget-design.md");
+  assert.equal(slug("  Wow!!  C++ vs C#  "), "docs/interviews/wow-c-vs-c-design.md");
+  assert.equal(slug("认证流程 讨论"), "docs/interviews/认证流程-讨论-design.md", "letters of any script survive");
+  assert.equal(slug("?!"), "", "a topic with no letters or digits leaves the doc empty");
+  const bare = JSON.parse(run(["new"], { cwd }));
+  assert.equal(bare.doc, "", "no topic, no default");
+  assert.equal(JSON.parse(readFileSync(join(bare.session, "state.json"), "utf8")).doc, "");
+
+  const out = JSON.parse(run(["new", "--topic", "Fonts", "--doc", "notes/fonts.md"], { cwd }));
+  assert.equal(out.doc, "notes/fonts.md", "the printed line carries the doc");
+  assert.equal(JSON.parse(readFileSync(join(out.session, "state.json"), "utf8")).doc, "notes/fonts.md");
+  assert.equal(JSON.parse(run(["new", "--topic", "Fonts", "--doc", "  notes/spaced.md  "], { cwd })).doc, "notes/spaced.md", "surrounding space is not part of the path");
 });
 
 test("pending: prints the events past agent.handled, nothing when caught up", async (t) => {

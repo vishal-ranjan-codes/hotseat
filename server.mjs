@@ -95,6 +95,9 @@ function projectRoot(cwd) {
   } catch { return fs.realpathSync(cwd); }
 }
 const keyOf = (root) => root.replace(/^[\\/]+/, "").replace(/[\\/:]+/g, "-");
+// The doc path's slug keeps letters and digits of any script (a CJK topic stays readable) and
+// collapses everything else to single hyphens.
+const slugOf = (topic) => String(topic).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
 function stamp(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
@@ -110,14 +113,17 @@ function cmdNew(o) {
   for (let n = 2; fs.existsSync(session); n++) session = path.join(dir, `${id}-${n}`);
   fs.mkdirSync(session);
   const now = new Date().toISOString();
+  const topic = typeof o.topic === "string" ? o.topic : "";
+  const intent = typeof o.intent === "string" ? o.intent : "";
+  const given = typeof o.doc === "string" ? o.doc.trim() : "";
+  const slug = slugOf(topic);
+  const doc = given || (slug ? `docs/interviews/${slug}-design.md` : "");
   writeJson(path.join(session, "state.json"), {
-    topic: typeof o.topic === "string" ? o.topic : "",
-    intent: typeof o.intent === "string" ? o.intent : "",
-    doc: typeof o.doc === "string" ? o.doc : "",
+    topic, intent, doc,
     project, created: now, agent: { status: "working", since: now }, terms: [], questions: [],
   });
   fs.writeFileSync(path.join(session, "events.jsonl"), "");
-  print({ session, key, project, id: path.basename(session), doc: typeof o.doc === "string" ? o.doc : "", intent: typeof o.intent === "string" ? o.intent : "" });
+  print({ session, key, project, id: path.basename(session), doc, intent });
 }
 
 // ---- events.jsonl helpers ----

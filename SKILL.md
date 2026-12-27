@@ -118,8 +118,10 @@ GRILL_PATCH
 
 1. From the project directory run
    `node $SKILL/server.mjs new --topic "<topic>" --intent "<why this grill exists, 1-2 sentences>" --doc "<doc path>"`.
-   The doc path defaults to `docs/<slug-of-topic>-design.md` under the project root (create the
-   folder later if needed). Pass `--intent` with the user's goal in their words (1-2 sentences),
+   The doc path defaults to `docs/interviews/<slug-of-topic>-design.md` under the project root
+   (create the folder later if needed): the slug is the topic lowercased, its non-letters and
+   non-digits collapsed to single hyphens ("Who owns the retry budget?" →
+   `docs/interviews/who-owns-the-retry-budget-design.md`). Pass `--intent` with the user's goal in their words (1-2 sentences),
    taken from the topic message that started this grill. The topic is the title; the intent
    is the why. Omit it only when the topic arrived as a bare phrase with no goal attached.
    The page shows it under the topic so several open
@@ -456,7 +458,7 @@ On a `finish` action, or when the user says finish in the terminal:
 
 1. Write the design doc to `doc` (relative to the project root). It is exhaustive and
    self-contained, in this order: a one-paragraph summary (linking the visual at
-   `docs/<slug>-visual.html` when there is one, see step 3); **Terms** (each with its
+   `docs/interviews/<slug>-visual.html` when there is one, see step 3); **Terms** (each with its
    Avoid list); **Why** (the problem in the user's words); **Locked decisions** (every
    `durable` question: the decision, a ratings table with options as rows and axes as
    columns, the decision in bold and every rating as a word (good / mixed / poor, a dash for
@@ -473,7 +475,7 @@ On a `finish` action, or when the user says finish in the terminal:
    finished banner and locks staging.
 3. If `state.visual` exists, it must be reconciled with every answered question before it
    is exported. If no draw is in flight and it is not stale and nothing disagrees, copy
-   `<session>/visual.html` to `docs/<slug>-visual.html` next to the doc (same folder, same
+   `<session>/visual.html` to `docs/interviews/<slug>-visual.html` next to the doc (same folder, same
    slug, `-visual.html`) and add `"visual": <that path>` to `finished` (it is replaced
    whole, so give `doc` again, or fold it into the step 2 patch). Otherwise request one
    reconciling draw (or let the in-flight one land), return to listening, and when it lands
@@ -597,10 +599,10 @@ below. For the Your-call rule, see Interview method; when changing a rated quest
 
 ```jsonc
 {
-  "topic": "…", "intent": "why this grill exists, 1-2 sentences", "doc": "docs/x-design.md", "project": "/abs/path", "created": "ISO",
+  "topic": "…", "intent": "why this grill exists, 1-2 sentences", "doc": "docs/interviews/x-design.md", "project": "/abs/path", "created": "ISO",
   "agent": { "status": "waiting|working", "since": "ISO", "handled": 3, "roundPending": 12 },  // roundPending: seq whose next round is being drafted; omit when none
   "note": "optional short sentence shown above the question list",
-  "finished": { "doc": "docs/x-design.md", "visual": "docs/x-visual.html", "at": "ISO" },  // only after Finish
+  "finished": { "doc": "docs/interviews/x-design.md", "visual": "docs/interviews/x-visual.html", "at": "ISO" },  // only after Finish
   "visual": {                                                   // only after a visualize action
     "kind": "prototype|diagram", "version": 3, "at": "ISO",
     "note": "v3: discussion panel moved to the right per Q3",
