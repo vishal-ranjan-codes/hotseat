@@ -144,6 +144,9 @@ stops. To pick up an unfinished grill, in the same project:
 If the agent crashed or was closed, sends you made in the meantime are replayed on
 resume. An unreachable agent shows **No agent is listening · sends will queue until it
 resumes** on the page, and queued sends read **Sent #N · queued until an agent listens**.
+While the agent is handling a send, an unreachable page server shows **The agent is
+handling your send** — the tab reconnects by itself; **Server gone. Resume the grill from
+the terminal** appears only when nothing is in flight.
 
 ## How it works
 
@@ -171,7 +174,7 @@ there is nothing to gitignore:
     events.jsonl   appended only by the page, one line per Send
     server.json    url, port and pid of the running server
     listener.json  heartbeat written by a running `wait`
-    serve.log      server output from `serve --detach`
+    serve.log      server output, appended per server start
     visual.html    the prototype or diagram, served at /visual
 ```
 
@@ -185,7 +188,7 @@ directory.
 node server.mjs new      --topic T [--intent I] [--doc P]     create a session, print its folder
 node server.mjs serve    --session DIR [--port N] [--host ADDR | --lan] [--open | --open-command P] [--detach]
                                                           serve the page; print one line per Send
-                                                          (--detach: in the background, output in serve.log)
+                                                          (--detach: in the background, output appended to serve.log)
 node server.mjs sessions [--all]                               list this project's sessions
 node server.mjs pending  --session DIR                         print sends past agent.handled
 node server.mjs wait     --session DIR [--after N] [--timeout S] [--serve]
@@ -199,7 +202,8 @@ node server.mjs patch    --session DIR [--file P]              apply a JSON patc
 
 `--open` opens the live page once the server is listening (best effort; without a
 usable opener the URL on stdout is the way in). `--detach` runs the same server in the
-background with its output in `serve.log`; a server already running for the session is
+background with its output appended to `serve.log` (one `serve started` line per server);
+a server already running for the session is
 reported instead of doubled. `patch` prints one short summary line, never the state; a
 bad patch exits non-zero and leaves the file untouched. Ports are stable by default:
 `serve` prefers 7717–7764 (`GRILL_PORT_BASE` moves the window) after the port it used
