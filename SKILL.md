@@ -487,22 +487,38 @@ On a `finish` action, or when the user says finish in the terminal:
 
 ## Wait mode (agents without a Monitor tool)
 
-Start the server with `node $SKILL/server.mjs serve --session <session> --detach --open`
-(macOS, Linux and Windows alike); `--open` follows Start step 3's rule, so drop it on resume
-and with `--lan`. It puts the server in the background with its output in
-`<session>/serve.log`, prints the ready line with the URL once the server is listening, and exits;
-if a server for the session is already running it says so (`"already": true`) instead of
-starting another. Never start `serve` as a harness background task or with a shell `&`: it
-can hold your turn so `wait` never runs. Verify it with `url` and `doctor` as in Start
-steps 4–5. If the harness
-terminates detached children when the launching shell exits (ChatGPT desktop does), every
-wait must run with `--serve` (step 2): it revives the page server after each such kill, so
-the grill never sits with no page. Where even that is not enough, hold `serve` in the
-foreground of a harness-managed running shell session that stays alive between your tool
-calls, instead of `--detach`, and verify `url` again. A live page confirms
-the server is running, **not** that the agent is listening. See [Use](README.md#use) for the
-page's listener warning and `listenerOf` in `server.mjs` for its heartbeat grace period.
-Keep the gap between waits short.
+The page needs its server for the whole grill, not only while a `wait` runs. On a harness that
+kills detached children when the launching shell exits (ChatGPT desktop does), a detached
+`serve` dies the moment `wait` delivers a send and stays dead while you handle it and draft
+the next round — the page then loses the server for exactly that window. Give the server a
+home that outlives every tool call first:
+
+1. **Held server, the default.** If the harness keeps a running shell session alive between
+   your tool calls and across turns (ChatGPT desktop and Codex do), hold
+   `node $SKILL/server.mjs serve --session <session> --open` in its foreground for the grill's
+   life. It is the page's home, not a per-send step: the session keeps running while you
+   handle sends and draft rounds, so the page never loses the server mid-grill, on any
+   harness. On Finish the `pid` stop below ends it too.
+2. **Detached server, where no such session exists.**
+   `node $SKILL/server.mjs serve --session <session> --detach --open` (macOS, Linux and
+   Windows alike) puts the server in the background with its output appended to
+   `<session>/serve.log` (one `serve started` line per server, so deaths and revivals stay
+   readable), prints the ready line with the URL once the server is listening, and exits; if a
+   server for the session is already running it says so (`"already": true`) instead of
+   starting another.
+
+`--open` follows Start step 3's rule, so drop it on resume and with `--lan`. Never start
+`serve` as a harness background task or with a shell `&`: it can hold your turn so `wait`
+never runs. Verify the server with `url` and `doctor` as in Start steps 4–5. A live page
+confirms the server is running, **not** that the agent is listening. See [Use](README.md#use)
+for the page's listener warning and `listenerOf` in `server.mjs` for its heartbeat grace
+period. Keep the gap between waits short.
+
+Where the harness kills detached children at shell exit and step 1's session is not
+available, every wait must run with `--serve` (step 2 below): it revives the page server
+after each such kill. The revival only lands when the next wait starts, so the page shows a
+calm "the agent is handling your send" banner through the gap; the held server of step 1 is
+what removes the gap entirely.
 
 Keep this loop active in the current agent turn:
 
@@ -531,7 +547,8 @@ Keep this loop active in the current agent turn:
 
 The user does not need to type "continue" in the terminal to deliver a browser Send.
 Only stop under the turn-boundary conditions above. On Finish, once the doc and any final
-visual are saved, stop the server using the verified `pid` in `<session>/server.json`.
+visual are saved, stop the server using the verified `pid` in `<session>/server.json`; a
+held `serve` (step 1) ends with that kill.
 
 ## Host-side launcher (for sandboxes that cannot open ports)
 
