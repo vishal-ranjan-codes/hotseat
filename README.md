@@ -164,6 +164,7 @@ there is nothing to gitignore:
 ```
 ~/.hotseat/
   ui.json        global UI prefs shared by every grill (theme)
+  host.log       output of the host-side launcher (only with install.mjs --host)
   sessions/<project-key>/<YYYYMMDD-HHMMSS>/
     state.json     written only by the agent, through `patch`
     events.jsonl   appended only by the page, one line per Send
@@ -189,6 +190,7 @@ node server.mjs pending  --session DIR                         print sends past 
 node server.mjs wait     --session DIR [--after N] [--timeout S] [--serve]
                                                           block until the next send (exit 3 on timeout);
                                                           --serve keeps the page server running too
+node server.mjs host     [--interval S]                   host-side launcher daemon (see Host-side launcher)
 node server.mjs url      --session DIR [--timeout S] [--all]   print the running server's url (--all adds the LAN URL)
 node server.mjs doctor   [--session DIR | --url URL]          preflight and liveness diagnosis (exit 1 on a fixable fault)
 node server.mjs patch    --session DIR [--file P]              apply a JSON patch (stdin or P) to state.json
@@ -216,6 +218,25 @@ prints a LAN URL carrying a random per-serve token (`http://<ip>:<port>/?t=<toke
 every non-loopback request must present it. Treat that URL like a password — anyone
 with it can read the session and send to the agent — and share it only with the
 answering machine. The token is fresh on every serve.
+
+## Host-side launcher (backup)
+
+The primary fix for an agent sandbox that cannot open ports is enabling network access —
+in ChatGPT desktop: Settings → Configuration → Network access → On (the dropdown is on
+both the Local and Cloud tabs; the sandbox may stay restricted and File access "Workspace
+write" is enough). When that is not possible, move the page server out of the sandbox:
+
+```sh
+node install.mjs --host
+```
+
+That registers a per-login task running `node server.mjs host` on the machine itself — a
+hidden Startup task on Windows, and on other platforms it prints the launchd/cron line to
+add. The daemon serves every unfinished grill over loopback (serve's security posture
+verbatim, never a LAN socket), stops each finished grill's server when Finish stamps it,
+and logs to `~/.hotseat/host.log`. The agent inside the sandbox then only reads and writes
+session files (`patch`, `wait`), which needs no network at all. `node install.mjs --host
+--uninstall` removes the task again; it never touches skills folders.
 
 ## Development
 

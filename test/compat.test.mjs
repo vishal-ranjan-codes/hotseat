@@ -173,3 +173,50 @@ test("wait --serve: brings the page server up and revives one the harness killed
   assert.ok(second && second.pid !== first.pid, "a killed page server is revived with a fresh pid");
   assert.equal(out.lines.length, 0, "stdout stays send-only while the server is tended");
 });
+
+// ---- host daemon ----
+test("host: serves every unfinished session and stops the server of a finished one", async (t) => {
+  const hostHome = mkdtempSync(join(tmpdir(), "grill-host-home-"));
+  const henv = { ...process.env, GRILL_HOME: hostHome };
+  const runH = (args, opts = {}) => execFileSync(process.execPath, [SERVER, ...args], { encoding: "utf8", env: henv, ...opts }).trim();
+  const { session } = JSON.parse(runH(["new", "--topic", "Hosted"], { cwd: tmp("grill-host-cwd-") }));
+  const d = spawn(process.execPath, [SERVER, "host", "--interval", "0.5"], { env: henv, stdio: ["ignore", "pipe", "inherit"] });
+  t.after(async () => { try { d.kill(); } catch { /* gone */ } await killSessionServer(session)(); });
+  const answered = async () => {
+    try {
+      const s = JSON.parse(readFileSync(serverFile(session), "utf8"));
+      if (!s.url || !s.pid) return null;
+      const r = await fetch(s.url + "state", { signal: AbortSignal.timeout(1000) });
+      return r.ok ? s : null;
+    } catch { return null; }
+  };
+  let up = null;
+  for (let i = 0; i < 100 && !up; i++) { up = await answered(); if (!up) await sleep(100); }
+  assert.ok(up, "the daemon served the unfinished session");
+  runH(["patch", "--session", session], { input: JSON.stringify({ finished: { doc: "docs/hosted-design.md" } }) });
+  let stopped = false;
+  for (let i = 0; i < 100 && !stopped; i++) { await sleep(100); stopped = !(await answered()); }
+  assert.ok(stopped, "the daemon stopped the finished session's server");
+});
+
+// ---- install --host ----
+test("install --host: registers a Startup launcher, --uninstall removes only the one it wrote", () => {
+  const appdata = mkdtempSync(join(tmpdir(), "grill-appdata-"));
+  const inst = (args) => execFileSync(process.execPath, [join(here, "..", "install.mjs"), ...args], { encoding: "utf8", env: { ...process.env, APPDATA: appdata }, cwd: tmp("grill-inst-cwd-") }).trim();
+  if (process.platform !== "win32") {
+    assert.match(inst(["--host", "--dry-run"]), /LaunchAgent|crontab/);
+    return;
+  }
+  const vbs = join(appdata, "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "hotseat-host.vbs");
+  assert.match(inst(["--host", "--dry-run"]), /write/);
+  assert.equal((() => { try { readFileSync(vbs); return true; } catch { return false; } })(), false, "dry-run writes nothing");
+  assert.match(inst(["--host"]), /wrote/);
+  const body = readFileSync(vbs, "utf8");
+  assert.match(body, /hotseat host launcher/);
+  assert.ok(body.includes("server.mjs") && body.includes(process.execPath), "it runs node on the installed server.mjs, hidden");
+  inst(["--host", "--uninstall"]);
+  assert.equal((() => { try { readFileSync(vbs); return true; } catch { return false; } })(), false, "ours is gone");
+  writeFileSync(vbs, "' someone else's own startup script");
+  assert.match(inst(["--host", "--uninstall"]), /SKIPPED/);
+  assert.match(readFileSync(vbs, "utf8"), /someone else/, "a foreign file with our name is never deleted");
+});

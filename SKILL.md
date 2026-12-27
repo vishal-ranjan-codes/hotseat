@@ -533,6 +533,36 @@ The user does not need to type "continue" in the terminal to deliver a browser S
 Only stop under the turn-boundary conditions above. On Finish, once the doc and any final
 visual are saved, stop the server using the verified `pid` in `<session>/server.json`.
 
+## Host-side launcher (for sandboxes that cannot open ports)
+
+A sandbox with network access off cannot serve the page at all. Turning it on is the
+primary fix — ChatGPT desktop: Settings → Configuration → Network access → On (the
+dropdown is on both the Local and Cloud tabs; only Network access matters, the sandbox may
+stay restricted and File access "Workspace write" is enough). When it cannot be enabled,
+the user can move the server to the host itself:
+
+```sh
+node $SKILL/install.mjs --host
+```
+
+That registers a per-login task (Windows: a hidden Startup task; other platforms get the
+launchd/cron line printed) running `server.mjs host` outside every sandbox: it serves
+every unfinished grill on the machine over loopback and stops each finished one's server
+when Finish stamps it. `--host --uninstall` removes it. The interview then needs no network
+inside the sandbox — you only read and write files:
+
+1. Start as usual: `new`, then the round-1 patch.
+2. `node $SKILL/server.mjs url --session <session> --timeout 15`. The daemon has the page
+   up within its interval and `url` prints the URL (it prints on a liveness answer it
+   cannot verify, which is normal here). If it times out, the daemon is not running: start
+   `node $SKILL/server.mjs host` in a host shell, or fall back to Start step 3. Never use
+   `wait --serve` in this mode — a sandboxed `serve` cannot bind, and the daemon owns the
+   page.
+3. Hand the URL to the user (or open it in the harness's built-in browser) and return to
+   listening with `wait` as in Wait mode. `doctor` reports `loopback: blocked` inside such
+   a sandbox; that says nothing about the page the host serves — the loaded page is the
+   check.
+
 ## state.json
 
 What each field means. You write it only through `patch`.

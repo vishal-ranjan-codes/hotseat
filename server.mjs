@@ -22,6 +22,10 @@
 //                                                   (exit 3 on timeout) — for agents without a Monitor tool.
 //                                                   --serve also keeps the page server running: it starts one if
 //                                                   needed and revives one the harness killed
+//   host     [--interval S]                         host-side launcher daemon (installed by install.mjs --host):
+//                                                   serve every unfinished session on this machine over loopback,
+//                                                   stop each finished one's server — the sandboxed agent then
+//                                                   needs no network at all
 //   url      --session DIR [--timeout S] [--all]    print the running server's url (from server.json);
 //                                                   --all also prints the LAN URL when the server exposes one
 //   doctor   [--session DIR | --url URL]            preflight and diagnostics: proves this sandbox can
@@ -692,6 +696,48 @@ async function cmdDoctor(o) {
   process.exitCode = failed ? 1 : 0;
 }
 
+// ---- host (host-side launcher: a per-login daemon outside every sandbox) ----
+// A sandbox with network access off cannot open ports at all, so the page server moves to the
+// host (install.mjs --host registers this command as a login task). The agent inside the sandbox
+// then touches only files: `patch` writes state.json and `wait` reads events.jsonl. Every
+// unfinished session on the machine is served over loopback — serve's posture verbatim, never
+// --lan — and a finished one's server is stopped once the identity probe proves it is ours.
+async function cmdHost(o) {
+  const intervalMs = Math.max(Number(o.interval !== undefined && o.interval !== true ? o.interval : 2) * 1000, 250);
+  const root = path.join(HOME, "sessions");
+  print({ type: "host", watching: root, pid: process.pid });
+  const spawning = new Set();
+  for (;;) {
+    let keys = [];
+    try { keys = fs.readdirSync(root); } catch { /* no sessions yet */ }
+    for (const key of keys) {
+      let ids = [];
+      try { ids = fs.readdirSync(path.join(root, key)); } catch { continue; }
+      for (const id of ids) {
+        const session = path.join(root, key, id);
+        const st = readState(session);
+        if (!st || typeof st !== "object") continue;
+        if (st.finished) {
+          const { info, status } = await serverStatus(session);
+          if (status === "live" && info && info.pid) {
+            try { process.kill(info.pid); print({ type: "host", stopped: session, pid: info.pid }); } catch { /* already gone */ }
+          }
+          continue;
+        }
+        const { status } = await serverStatus(session);
+        if (status !== "dead" || spawning.has(session)) continue;
+        spawning.add(session);
+        const child = spawn(process.execPath, [SELF, "serve", "--session", session, "--detach"], { stdio: "ignore", windowsHide: true });
+        const done = () => spawning.delete(session);
+        child.on("exit", done); child.on("error", done);
+        child.unref();
+        print({ type: "host", serving: session });
+      }
+    }
+    await sleep(intervalMs);
+  }
+}
+
 // ---- patch (the agent's only way to write state.json) ----
 // The agent sends only what changed, so the whole state never passes through its context.
 //   null deletes a key, at any level
@@ -983,9 +1029,9 @@ function cmdPatch(o) {
 }
 
 const o = parseArgs(process.argv.slice(2));
-const cmds = { new: cmdNew, serve: cmdServe, sessions: cmdSessions, pending: cmdPending, wait: cmdWait, url: cmdUrl, doctor: cmdDoctor, patch: cmdPatch };
+const cmds = { new: cmdNew, serve: cmdServe, sessions: cmdSessions, pending: cmdPending, wait: cmdWait, host: cmdHost, url: cmdUrl, doctor: cmdDoctor, patch: cmdPatch };
 // own keys only: `toString` and friends are inherited, not subcommands
 // serve --detach is async; an unexpected failure still owes the caller one line, not a stack trace.
 Promise.resolve((Object.hasOwn(cmds, o._[0] ?? "") ? cmds[o._[0]]
-  : () => die("usage: server.mjs new|serve|sessions|pending|wait|url|doctor|patch [--session DIR] ..."))(o))
+  : () => die("usage: server.mjs new|serve|sessions|pending|wait|host|url|doctor|patch [--session DIR] ..."))(o))
   .catch((e) => die(oneLine(e && e.message ? e.message : e), 1));
