@@ -1,0 +1,89 @@
+// Tests for the sandbox-compatibility surface: liveness decided by the HTTP identity probe (a
+// pid check that throws EPERM or lies must not be read as death), the doctor diagnostic, the
+// preferred port range, wait --serve relaunch, and the host daemon.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const SERVER = join(here, "..", "server.mjs");
+const home = mkdtempSync(join(tmpdir(), "grill-compat-home-"));
+const env = { ...process.env, GRILL_HOME: home };
+const tmp = (p) => mkdtempSync(join(tmpdir(), p));
+const run = (args, opts = {}) => execFileSync(process.execPath, [SERVER, ...args], { encoding: "utf8", env, ...opts }).trim();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const newSession = (cwd, topic = "Fonts") => JSON.parse(run(["new", "--topic", topic], { cwd }));
+const serverFile = (session) => join(session, "server.json");
+const readServer = (session) => JSON.parse(readFileSync(serverFile(session), "utf8"));
+const writeServer = (session, obj) => writeFileSync(serverFile(session), JSON.stringify(obj, null, 2));
+
+function lineReader(stream) {
+  const lines = []; const waiters = []; let buf = "";
+  stream.on("data", (d) => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { lines.push(buf.slice(0, i)); buf = buf.slice(i + 1); waiters.splice(0).forEach((w) => w()); } });
+  const nth = (n) => new Promise((res) => { const check = () => (lines.length >= n ? res(lines[n - 1]) : waiters.push(check)); check(); });
+  return { lines, nth };
+}
+async function startServe(session, extra = []) {
+  const child = spawn(process.execPath, [SERVER, "serve", "--session", session, ...extra], { env, stdio: ["ignore", "pipe", "inherit"] });
+  const out = lineReader(child.stdout);
+  const ready = JSON.parse(await out.nth(1));
+  const stop = () => new Promise((res) => { if (child.exitCode !== null || child.signalCode !== null) return res(); child.on("exit", res); child.kill(); });
+  return { child, ready, out, stop };
+}
+const detach = (session, extra = []) =>
+  spawnSync(process.execPath, [SERVER, "serve", "--session", session, "--detach", ...extra], { env, encoding: "utf8", timeout: 15000 });
+// A pid that is verifiably dead: spawn a process that exits immediately and use its pid.
+const deadPid = () => spawnSync(process.execPath, ["-e", ""], { timeout: 15000 }).pid;
+const pidAlive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const killPid = async (pid) => {
+  // pid === process.pid happens when a test forges server.json with our own pid; never kill ourselves.
+  if (!pid || pid === process.pid || !pidAlive(pid)) return;
+  try { process.kill(pid); } catch { return; }
+  for (let i = 0; i < 100 && pidAlive(pid); i++) await sleep(50);
+};
+const killSessionServer = (session) => async () => {
+  try { await killPid(readServer(session).pid); } catch { /* none started */ }
+};
+
+test("liveness: a dead pid in server.json is not proof of death — the identity probe decides", async (t) => {
+  const { session } = newSession(tmp("grill-lv-"));
+  const s = await startServe(session); t.after(s.stop);
+  const info = readServer(session);
+  const gone = deadPid();
+  writeServer(session, { ...info, pid: gone }); // the sandbox case generalised: a wrong pid answer
+  assert.equal(run(["url", "--session", session]), info.url, "url prints while the server answers for this session");
+  const again = detach(session);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(JSON.parse(again.stdout.trim()).already, true, "no duplicate launch against a live server");
+  assert.equal(readServer(session).pid, gone, "and the record was not rewritten by a second server");
+});
+
+test("liveness: an alive pid whose server does not answer is inconclusive — never a blind relaunch", async (t) => {
+  const { session } = newSession(tmp("grill-lu-"));
+  t.after(killSessionServer(session));
+  writeServer(session, { url: "http://127.0.0.1:1/", port: 1, pid: process.pid, started: new Date().toISOString(), host: "127.0.0.1" });
+  const r = detach(session);
+  assert.equal(r.status, 0, r.stderr);
+  const ready = JSON.parse(r.stdout.trim());
+  assert.equal(ready.already, true, "EPERM/alive is not evidence the server is gone");
+  assert.equal(ready.pid, process.pid);
+});
+
+test("liveness: an ESRCH pid and no identity answer is death — serve takes over the remembered port", async (t) => {
+  const { session } = newSession(tmp("grill-ld-"));
+  t.after(killSessionServer(session));
+  const { createServer } = await import("node:net");
+  const probe = createServer(); await new Promise((r) => probe.listen(0, "127.0.0.1", r));
+  const port = probe.address().port; await new Promise((r) => probe.close(r));
+  writeServer(session, { url: `http://127.0.0.1:${port}/`, port, pid: deadPid(), started: new Date().toISOString(), host: "127.0.0.1" });
+  const r = detach(session);
+  assert.equal(r.status, 0, r.stderr);
+  const ready = JSON.parse(r.stdout.trim());
+  assert.equal(ready.already, undefined, "the dead server is relaunched");
+  assert.equal(new URL(ready.url).port, String(port), "on the remembered port");
+  assert.equal((await fetch(ready.url + "state")).status, 200);
+});

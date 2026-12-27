@@ -478,15 +478,33 @@ function cmdServe(o) {
 // pipes open, can hold the agent's turn so `wait` never runs (issue #33). Instead this process
 // starts the same server as a detached child with its output in serve.log and no inherited pipes,
 // waits until it is listening, prints its ready line, and exits.
-async function runningServer(session) {
+// process.kill(pid, 0) throws EPERM across sandbox and permission boundaries even when the
+// server is healthy (ChatGPT/Codex desktop sandboxes), so the pid answer is never the verdict:
+// only ESRCH ("no such process") proves death. Liveness is decided by the HTTP identity probe —
+// /listener echoes the session dir, so a reused pid or a foreign server on the port never matches.
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (e) { return e && e.code === "ESRCH" ? false : null; } // null: inconclusive, not dead
+}
+// status "live": identity-verified over HTTP. "dead": no server.json, an identity mismatch, or an
+// ESRCH pid. "unknown": the probe did not answer and the pid is alive or inconclusive — network
+// isolation between shells, which is not evidence the server is gone (so it is never relaunched).
+async function serverStatus(session) {
   let info;
-  try { info = JSON.parse(fs.readFileSync(path.join(session, "server.json"), "utf8")); } catch { return null; }
-  if (!info || !info.url || !info.pid || !alive(info.pid)) return null;
-  try { // the pid may have been reused: trust it only if the server at that url answers for this session
+  try { info = JSON.parse(fs.readFileSync(path.join(session, "server.json"), "utf8")); } catch { return { info: null, status: "dead" }; }
+  if (!info || !info.url) return { info: null, status: "dead" };
+  try { // the pid may have been reused: trust the record only if the server at that url answers for this session
     const probe = new URL(info.url); probe.pathname = "/listener"; // keeps a --host URL's ?t= token
     const r = await fetch(probe, { signal: AbortSignal.timeout(2000) });
-    return r.ok && (await r.json()).session === session ? info : null;
-  } catch { return null; }
+    if (r.ok && (await r.json()).session === session) return { info, status: "live" };
+    return { info: null, status: "dead" }; // something else is on that port now
+  } catch {
+    return info.pid && pidAlive(info.pid) === false ? { info: null, status: "dead" } : { info, status: "unknown" };
+  }
+}
+async function runningServer(session) {
+  const { info, status } = await serverStatus(session);
+  return status === "dead" ? null : info; // "unknown" counts as running: a relaunch would collide
 }
 async function serveDetached(session) {
   const serverFile = path.join(session, "server.json");
@@ -552,24 +570,22 @@ function rememberedPort(serverFile) {
 }
 
 // ---- url ----
-function alive(pid) { try { process.kill(pid, 0); return true; } catch { return false; } }
-function cmdUrl(o) {
+// Prints the URL unless the server is provably gone ("dead"): a server this shell cannot see
+// through (status "unknown", e.g. a sandbox boundary) must not eat the URL, or the interview
+// cannot open the page at all. `doctor` is the command that explains an unreachable page.
+async function cmdUrl(o) {
   const session = mustSession(o);
-  const serverFile = path.join(session, "server.json");
   const deadline = Date.now() + Number(o.timeout !== undefined && o.timeout !== true ? o.timeout : 5) * 1000;
-  const tick = () => {
-    try {
-      const info = JSON.parse(fs.readFileSync(serverFile, "utf8"));
-      if (info.url && (!info.pid || alive(info.pid))) {
-        process.stdout.write(info.url + "\n");
-        if (o.all && info.lanUrl) process.stdout.write(info.lanUrl + "\n");
-        process.exit(0);
-      }
-    } catch { /* not there yet */ }
+  for (;;) {
+    const { info, status } = await serverStatus(session);
+    if (info && status !== "dead") {
+      process.stdout.write(info.url + "\n");
+      if (o.all && info.lanUrl) process.stdout.write(info.lanUrl + "\n");
+      return;
+    }
     if (Date.now() >= deadline) die(`no running server for ${session}`, 1);
-    setTimeout(tick, 100);
-  };
-  tick();
+    await sleep(100);
+  }
 }
 
 // ---- patch (the agent's only way to write state.json) ----
