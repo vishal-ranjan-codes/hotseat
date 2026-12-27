@@ -89,6 +89,11 @@ try {
   check("no new question cards yet: the round is still being drafted", (await page.locator("nav .item").count()) === 1);
   await page.waitForFunction(() => (document.getElementById("agent-status").textContent || "").includes("drafting the next round"));
   check("roundPending shows a drafting-the-next-round hint in the agent status", true);
+  // Premature-Finish regression: everything is settled here, but the round is still being
+  // drafted — the button must not carry the completion indication yet.
+  check("during drafting the finish button is not flashing as ready", await page.locator("#finish.ready").count() === 0);
+  check("and it does not claim every question is settled", !(await page.locator("#finish").getAttribute("title") || "").includes("Every question is settled"));
+  check("early finish stays available, labelled as an action", await page.locator("#finish").isEnabled() && (await page.locator("#finish").textContent()) === "Finish grill");
 
   // patch 2 — the round: the new questions land, the hint clears
   // Notification contract: a hidden tab's title flashes and the sound plays when the round
@@ -124,6 +129,18 @@ try {
   check("the round landing plays the notification sound once", (await page.evaluate(() => window.__beeps)) === beepsAfterToggle + 1);
   await page.evaluate(() => { window.dispatchEvent(new Event("focus")); delete document.hidden; });
   check("focusing the tab stops the flash and restores the title", (await page.title()) === "grill · Split topic");
+
+  // The genuinely-complete state: every question settled and no round being drafted is the
+  // only state that carries the completion indication.
+  patch({
+    questions: [
+      { id: "q2", status: "answered", answer: { kind: "option", option: "B" } },
+      { id: "q3", status: "answered", answer: { kind: "option", option: "A" } },
+    ],
+  });
+  await page.waitForFunction(() => document.getElementById("finish").classList.contains("ready"), null, { timeout: 5000 });
+  check("with every question settled and no round pending the finish button is ready",
+    (await page.locator("#finish").getAttribute("title") || "").includes("Every question is settled"));
 
   check("no console errors during the two-patch turn", errors.length === 0, errors.join(" | "));
 } finally {

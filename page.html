@@ -1000,8 +1000,14 @@ function renderFooter() {
   else if (confirmFinish) fa.innerHTML = `<span class="confirm">Finish this grill? Everything staged goes with it; the agent writes the design doc and stops. <button id="finish-yes" class="ready" type="button">Finish grill</button><button id="finish-no" type="button">Cancel</button></span>`;
   else {
     const a = (S && S.agent) || {}; const gate = sendState(false);
-    const ready = allSettled() && a.status !== "working" && !lp && !gone;
-    fa.innerHTML = `<button id="finish" type="button" class="${ready ? "ready" : ""}"${gate.disabled ? " disabled" : ""}${ready ? ` title="Every question is settled. Finish writes the design doc."` : gate.disabled && gate.why ? ` title="${esc(gate.why)}"` : ""}>Finish grill</button>`;
+    // allSettled() is also true in the ack→round window, so `ready` (the completion indication)
+    // must additionally wait for the round being drafted to land.
+    const drafting = a.roundPending != null;
+    const ready = allSettled() && !drafting && a.status !== "working" && !lp && !gone;
+    const why = ready ? "Every question is settled. Finish writes the design doc."
+      : gate.disabled && gate.why ? gate.why
+      : drafting ? "The next round is being drafted. Finishing now stops early and writes the design doc from what is settled." : "";
+    fa.innerHTML = `<button id="finish" type="button" class="${ready ? "ready" : ""}"${gate.disabled ? " disabled" : ""}${why ? ` title="${esc(why)}"` : ""}>Finish grill</button>`;
   }
   const f = $("finish"); if (f && !f.disabled) f.onclick = () => { confirmFinish = true; render(); };
   const fy = $("finish-yes"); if (fy) fy.onclick = finishNow;
