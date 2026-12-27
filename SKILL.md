@@ -139,6 +139,10 @@ node $SKILL/server.mjs patch --session <session> --file round.json
    is the why. Omit it only when the topic arrived as a bare phrase with no goal attached.
    The page shows it under the topic so several open
    grills stay distinguishable. It prints one JSON line; keep `session` (the session folder).
+   A grill that explores without committing anything to the repo puts the doc in the session
+   folder instead: patch `"doc": "<session>/design.md"` with the round-1 patch, and it lands
+   beside the events it summarises and never touches the working tree. A path the user names
+   beats both.
 2. Patch round 1 in (`new` already wrote the skeleton): one to three independent questions,
    each with lettered options, a level, ratings, one recommendation, and a one-paragraph why
    (see Interview method), plus any `terms`, `axes` if the default four do not fit the topic,
@@ -173,8 +177,11 @@ node $SKILL/server.mjs patch --session <session> --file round.json
    serve again. `session: unverified` is not evidence the server is down (a sandbox
    boundary hides its pid): never relaunch over it.
 6. Print ONE line: the URL (both URLs with `--lan`, the LAN one exactly as printed,
-   token included, since the second machine must open that full address), how many questions wait, and the doc path (say the user can change
-   the path by typing in the terminal). Return to listening.
+   token included, since the second machine must open that full address), how many questions wait,
+   and where the answers will land — the doc path as a destination, not a filename ("your
+   decisions go to `docs/interviews/<slug>-design.md` when you Finish"), with the session folder
+   named instead if that is where the doc points. Say the user can change the path by typing in
+   the terminal. Return to listening.
 
 ## Resume (`/hotseat resume`)
 
