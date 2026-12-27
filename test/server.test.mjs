@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { chmodSync, closeSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { get, request } from "node:http";
 import { connect, createServer } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join, dirname, sep } from "node:path";
@@ -440,7 +440,15 @@ test("serve --detach composes with --lan and --host: the ready line carries the 
 });
 
 // ---- listener: can the page tell whether an agent is listening? ----
-const listener = async (url) => (await fetch(url + "listener")).json();
+// One socket per get: this suite kills and restarts servers on the same port (a restart reuses
+// the last port so an open tab resumes), and Node's fetch would otherwise hand the next request
+// a pooled keep-alive socket of the killed server — a write ECONNRESET on the wire.
+const listener = async (url) =>
+  JSON.parse(await new Promise((res, rej) => {
+    get(url + "listener", { agent: false }, (r) => {
+      let b = ""; r.setEncoding("utf8"); r.on("data", (c) => (b += c)); r.on("end", () => res(b));
+    }).on("error", rej);
+  }));
 const ago = (ms) => new Date(Date.now() - ms);
 // A fresh `new` or patch counts as a sign of life; push state.json's mtime into the past so
 // only the listener under test speaks.
@@ -473,6 +481,20 @@ test("listener: a serve nobody reads is not a listener; a running wait is; its h
   l = await listener(ready.url);
   assert.equal(l.listening, true, "the agent just patched state.json: it is active");
   assert.equal(l.via, "patch");
+});
+
+test("listener: the freshness window spans the gap to the next wait — 40s fresh, 70s stale", async (t) => {
+  const { session } = newSession(tmp("grill-lf-"));
+  t.after(killSessionServer(session));
+  quiet(session);
+  const ready = JSON.parse(detach(session).stdout.trim());
+  const beat = (at) => writeFileSync(join(session, "listener.json"), JSON.stringify({ via: "wait", pid: 1, at }));
+  beat(ago(40_000).toISOString());
+  let l = await listener(ready.url);
+  assert.equal(l.listening, true, "the next wait can be nearly a minute away and is still heard");
+  beat(ago(70_000).toISOString());
+  l = await listener(ready.url);
+  assert.equal(l.listening, false, "a listener gone for over a minute is flagged");
 });
 
 test("listener: a serve whose output is piped to a reader (a Monitor) is itself the listener", async (t) => {

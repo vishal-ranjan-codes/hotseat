@@ -176,9 +176,10 @@ function cmdPending(o) {
 // The page warns when no agent is listening, because sends then only queue. A sign of life is a
 // heartbeat from a running `wait` (listener.json) or a patch (state.json's mtime: only the agent
 // writes it). It counts for LISTENER_FRESH_MS: the wait loop re-runs `wait` every few seconds, so
-// this spans the gap between one wait and the next, yet a listener that is gone shows within
-// half a minute. A `serve` whose output a Monitor reads is itself the listener (see stdoutIsRead).
-const LISTENER_FRESH_MS = 30_000;
+// this spans the gap between one wait and the next — on a slow shell/LLM round-trip the next wait
+// can be nearly a minute away — yet a listener that is gone shows within one. A `serve` whose
+// output a Monitor reads is itself the listener (see stdoutIsRead).
+const LISTENER_FRESH_MS = 60_000;
 const HEARTBEAT_MS = 2000;
 // Does anything read what this process prints? Under a Monitor stdout is a pipe the harness
 // reads. Detached (stdout is serve.log), sent to /dev/null or NUL, or left on a terminal, nobody
