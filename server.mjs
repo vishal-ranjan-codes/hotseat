@@ -640,7 +640,14 @@ async function cmdUrl(o) {
       if (o.all && info.lanUrl) process.stdout.write(info.lanUrl + "\n");
       return;
     }
-    if (Date.now() >= deadline) die(`no running server for ${session}`, 1);
+    if (Date.now() >= deadline) {
+      // serve.log proves a server was started here and stopped answering: that is a harness sweeping
+      // away the detached child when its call exited, not a typo and not a crash of the page.
+      const log = fs.existsSync(path.join(session, "serve.log"))
+        ? " — serve.log shows a server did start here and go silent, which is what a harness does to a detached child when the call that launched it exits; hold serve in a long-lived call instead (see SKILL.md, Start)"
+        : "";
+      die(`no running server for ${session}${log}`, 1);
+    }
     await sleep(100);
   }
 }

@@ -319,6 +319,19 @@ test("url: prints the running server's url; fails fast when there is none", asyn
   assert.equal(run(["url", "--session", session]), s.ready.url);
 });
 
+test("url: a silent serve.log is named as the witness, and only when it exists", () => {
+  const { session } = newSession(tmp("grill-ul-"));
+  const first = spawnSync(process.execPath, [SERVER, "url", "--session", session, "--timeout", "0.3"], { encoding: "utf8", env });
+  assert.equal(first.status, 1);
+  assert.match(first.stderr, /no running server/);
+  assert.ok(!/serve\.log/.test(first.stderr), "nothing to blame before a server was ever tried here");
+  writeFileSync(join(session, "serve.log"), '{"type":"ready"}\n');
+  const second = spawnSync(process.execPath, [SERVER, "url", "--session", session, "--timeout", "0.3"], { encoding: "utf8", env });
+  assert.equal(second.status, 1);
+  assert.match(second.stderr, /serve\.log shows a server did start here and go silent/, "the log is pointed at as the evidence");
+  assert.match(second.stderr, /long-lived call/, "and the fix is in the message, not left to be guessed");
+});
+
 // ---- serve --detach: the server daemonises itself, on every OS ----
 // spawnSync waits for every pipe it handed out to close, not just for the parent to exit, so a
 // detached server that kept the caller's stdout open would hang it: the wait-mode deadlock of
