@@ -87,3 +87,42 @@ test("liveness: an ESRCH pid and no identity answer is death — serve takes ove
   assert.equal(new URL(ready.url).port, String(port), "on the remembered port");
   assert.equal((await fetch(ready.url + "state")).status, 200);
 });
+
+// ---- doctor ----
+const doctor = (args = []) => {
+  try { return { code: 0, out: run(["doctor", ...args]) }; }
+  catch (e) { return { code: e.status ?? 1, out: String(e.stdout || "").trim() }; }
+};
+
+test("doctor: bare doctor is the loopback preflight and it passes here", () => {
+  const d = doctor();
+  assert.equal(d.code, 0, d.out);
+  assert.match(d.out, /loopback: ok/);
+});
+
+test("doctor: a live session is reported with its url; a gone one is reported as gone, not as a network problem", async (t) => {
+  const { session } = newSession(tmp("grill-dr-"));
+  const s = await startServe(session); t.after(s.stop);
+  const live = doctor(["--session", session]);
+  assert.equal(live.code, 0, live.out);
+  assert.ok(live.out.includes(`session: live at ${s.ready.url}`), live.out);
+  const dead = newSession(tmp("grill-dr2-"));
+  writeServer(dead.session, { url: "http://127.0.0.1:1/", port: 1, pid: deadPid(), started: new Date().toISOString(), host: "127.0.0.1" });
+  const d = doctor(["--session", dead.session]);
+  assert.equal(d.code, 1);
+  assert.match(d.out, /loopback: ok/);
+  assert.match(d.out, /session: gone/);
+  assert.doesNotMatch(d.out, /network access/i, "a dead server is not a network fault");
+});
+
+test("doctor: --url probes the given server and names a reachable one", async (t) => {
+  const { session } = newSession(tmp("grill-dr3-"));
+  const s = await startServe(session); t.after(s.stop);
+  const good = doctor(["--url", s.ready.url]);
+  assert.equal(good.code, 0, good.out);
+  assert.match(good.out, /url: reachable/);
+  assert.ok(good.out.includes(session), good.out);
+  const bad = doctor(["--url", "http://127.0.0.1:1/"]);
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, /url: nothing answers/);
+});

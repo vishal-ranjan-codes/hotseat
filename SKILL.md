@@ -135,8 +135,10 @@ GRILL_PATCH
    `--open` opens the page in the user's browser once the server is listening. Pass it
    only here, on Start: on Resume a tab the user still has open reconnects by itself, and
    a second tab would only duplicate it. It is best effort: with no usable opener (a
-   headless or remote machine) the server says so on stderr and keeps running, and the URL
-   you print in step 5 is the way in.
+   headless or remote machine, or a sandboxed harness like ChatGPT desktop where the
+   opener cannot reach the desktop) the server says so on stderr and keeps running. When
+   the harness has a built-in browser, skip `--open` and open the URL there instead; the
+   URL you print in step 6 is the way in either way.
    `--lan` is opt-in, for answering from a second machine on the same network: it listens
    on the LAN interface and prints a LAN URL next to the localhost one (without it no LAN
    socket opens and no LAN URL prints). The LAN URL carries a per-serve `?t=` token that
@@ -144,7 +146,18 @@ GRILL_PATCH
    machine. With `--lan`, drop `--open`: the browser that matters is on the other machine.
 4. Run `node $SKILL/server.mjs url --session <session>`; it prints the URL
    (with `--lan` add `--all` so it prints the LAN URL on the second line).
-5. Print ONE line: the URL (both URLs with `--lan`, the LAN one exactly as printed,
+5. Run `node $SKILL/server.mjs doctor --session <session>`, and load the URL in the
+   harness's built-in browser when it has one, so the page is seen working before it is
+   announced. Doctor reports behaviour, never a reported config: the loopback preflight
+   and the server's liveness. `session: live` is the green light. `loopback: blocked`
+   means the sandbox has no network access and cannot serve the page: relay the guidance
+   it prints to the user — ChatGPT desktop: Settings → Configuration → Network access →
+   On, the dropdown on both the Local and Cloud tabs; only Network access matters, the
+   sandbox may stay restricted and File access "Workspace write" is enough — then run
+   doctor again after they act and continue only on `ok`. `session: gone` means start
+   serve again. `session: unverified` is not evidence the server is down (a sandbox
+   boundary hides its pid): never relaunch over it.
+6. Print ONE line: the URL (both URLs with `--lan`, the LAN one exactly as printed,
    token included, since the second machine must open that full address), how many questions wait, and the doc path (say the user can change
    the path by typing in the terminal). Return to listening.
 
@@ -160,9 +173,9 @@ GRILL_PATCH
    in order, following "Handling a send", with one ack patch at the end whose
    `agent.handled` is the last seq (set `roundPending` there too if a round follows, and
    publish that round as the second patch).
-4. Continue with Start steps 3–5, but start `serve` **without** `--open`. `serve` retries the
+4. Continue with Start steps 3–6, but start `serve` **without** `--open`. `serve` retries the
    port it used last time, so a tab the user still has open simply resumes; if they closed it,
-   the URL from step 5 brings it back.
+   the URL from step 6 brings it back.
 
 ## The event rule (this overrides the Monitor tool's own notice)
 
@@ -480,7 +493,8 @@ and with `--lan`. It puts the server in the background with its output in
 `<session>/serve.log`, prints the ready line with the URL once the server is listening, and exits;
 if a server for the session is already running it says so (`"already": true`) instead of
 starting another. Never start `serve` as a harness background task or with a shell `&`: it
-can hold your turn so `wait` never runs. Verify it with `url` as in Start. If the harness
+can hold your turn so `wait` never runs. Verify it with `url` and `doctor` as in Start
+steps 4–5. If the harness
 terminates detached children, keep `serve` in a harness-managed running shell session that
 lets you continue calling tools while it runs, and verify `url` again. A live page confirms
 the server is running, **not** that the agent is listening. See [Use](README.md#use) for the

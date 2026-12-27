@@ -19,6 +19,11 @@
 //                                                   (exit 3 on timeout) — for agents without a Monitor tool
 //   url      --session DIR [--timeout S] [--all]    print the running server's url (from server.json);
 //                                                   --all also prints the LAN URL when the server exposes one
+//   doctor   [--session DIR | --url URL]            preflight and diagnostics: proves this sandbox can
+//                                                   serve and probe a page (loopback bind + fetch), then
+//                                                   reports a session server's liveness or a URL's
+//                                                   reachability, with the exact fix when the network
+//                                                   is the problem. Run it before announcing a URL.
 //   patch    --session DIR [--file P]               apply a JSON patch (stdin, or the file P) to state.json: merge,
 //                                                   validate, write atomically, print one short summary line
 //
@@ -588,6 +593,71 @@ async function cmdUrl(o) {
   }
 }
 
+// ---- doctor (preflight and diagnostics) ----
+// The verdict comes from behaviour, never from a reported config: bind a loopback port and fetch
+// it back. A sandbox whose network access is off fails here — the one case the user can fix — and
+// the guidance names the exact toggle. Everything doctor reports is safe to relay verbatim.
+function loopbackPreflight() {
+  return new Promise((resolve) => {
+    let done = false;
+    const srv = http.createServer((_req, res) => { res.writeHead(200, { "content-type": "text/plain" }); res.end("ok"); });
+    const finish = (ok, why) => {
+      if (done) return;
+      done = true;
+      try { srv.close(); } catch { /* never started */ }
+      resolve({ ok, why });
+    };
+    srv.on("error", (e) => finish(false, e.code || e.message));
+    srv.listen(0, "127.0.0.1", async () => {
+      try {
+        const r = await fetch(`http://127.0.0.1:${srv.address().port}/`, { signal: AbortSignal.timeout(3000) });
+        finish(r.ok, r.ok ? null : `HTTP ${r.status}`);
+      } catch (e) { finish(false, e.code || e.message); }
+    });
+    setTimeout(() => finish(false, "timed out"), 5000).unref();
+  });
+}
+const NETWORK_HELP = [
+  "This sandbox cannot open a local port, so the grill page cannot be served or checked from inside it.",
+  "Turn network access on for this agent, then run doctor again:",
+  '- ChatGPT desktop: Settings -> Configuration -> Network access -> On (the dropdown is on both the Local and Cloud tabs; only Network access matters - the sandbox may stay restricted and File access "Workspace write" is enough).',
+  "If network access cannot be enabled, have the host serve instead: node install.mjs --host (see README, Host-side launcher).",
+].join("\n");
+async function cmdDoctor(o) {
+  const pre = await loopbackPreflight();
+  process.stdout.write(`loopback: ${pre.ok ? "ok" : `blocked (${pre.why})`}\n`);
+  // No process.exit anywhere: on Windows it races a still-closing socket into a libuv abort.
+  // exitCode plus a natural drain is the reliable way to set the verdict.
+  if (!pre.ok) { process.stdout.write(NETWORK_HELP + "\n"); process.exitCode = 1; return; }
+  let failed = false;
+  if (o.url !== undefined) {
+    if (o.url === true) die("--url needs a URL");
+    const base = String(o.url);
+    const probe = base.endsWith("/") ? base + "listener" : base;
+    try {
+      const r = await fetch(probe, { signal: AbortSignal.timeout(3000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const body = await r.json();
+      process.stdout.write(`url: reachable${body && body.session ? ` (session ${body.session})` : ""}\n`);
+    } catch (e) {
+      failed = true;
+      process.stdout.write(`url: nothing answers at ${base} from here (${oneLine(e.message)}); the server is gone or the URL is wrong — run serve again\n`);
+    }
+  }
+  if (o.session !== undefined) {
+    const session = mustSession(o);
+    const { info, status } = await serverStatus(session);
+    if (status === "live") process.stdout.write(`session: live at ${info.url}\n`);
+    else if (status === "unknown") process.stdout.write("session: unverified — a pid is recorded but the probe did not answer from here; nothing proves the server is gone, so do not relaunch it\n");
+    else {
+      failed = true;
+      const logged = fs.existsSync(path.join(session, "serve.log"));
+      process.stdout.write(`session: gone — nothing serves this session${logged ? " (see serve.log)" : ""}; start one: serve --session ${session} [--detach]\n`);
+    }
+  }
+  process.exitCode = failed ? 1 : 0;
+}
+
 // ---- patch (the agent's only way to write state.json) ----
 // The agent sends only what changed, so the whole state never passes through its context.
 //   null deletes a key, at any level
@@ -879,9 +949,9 @@ function cmdPatch(o) {
 }
 
 const o = parseArgs(process.argv.slice(2));
-const cmds = { new: cmdNew, serve: cmdServe, sessions: cmdSessions, pending: cmdPending, wait: cmdWait, url: cmdUrl, patch: cmdPatch };
+const cmds = { new: cmdNew, serve: cmdServe, sessions: cmdSessions, pending: cmdPending, wait: cmdWait, url: cmdUrl, doctor: cmdDoctor, patch: cmdPatch };
 // own keys only: `toString` and friends are inherited, not subcommands
 // serve --detach is async; an unexpected failure still owes the caller one line, not a stack trace.
 Promise.resolve((Object.hasOwn(cmds, o._[0] ?? "") ? cmds[o._[0]]
-  : () => die("usage: server.mjs new|serve|sessions|pending|wait|url|patch [--session DIR] ..."))(o))
+  : () => die("usage: server.mjs new|serve|sessions|pending|wait|url|doctor|patch [--session DIR] ..."))(o))
   .catch((e) => die(oneLine(e && e.message ? e.message : e), 1));
