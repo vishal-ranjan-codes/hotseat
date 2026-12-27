@@ -36,7 +36,7 @@ function startServe() {
   const stop = () => new Promise((res) => { if (child.exitCode !== null || child.signalCode !== null) return res(); child.on("exit", res); child.kill(); });
   return { child, lines, nth, stop };
 }
-const srv = startServe();
+let srv = startServe();
 const ready = JSON.parse(await srv.nth(1));
 const url = ready.url;
 const patch = (p) => execFileSync(process.execPath, [SERVER, "patch", "--session", session], { env, encoding: "utf8", input: JSON.stringify(p) });
@@ -71,6 +71,19 @@ try {
   check("the sent note carries a spinner until the agent handles the send",
     await page.locator("#staged-list .sent .spin").count() === 1 && (await page.locator("#staged-list").textContent()).includes(`Sent #${sent.seq}`));
 
+  // Server-gone regression (the dead window a child-killing harness opens): the detached serve
+  // dies the moment `wait` delivers this send, so the page is unreachable while the agent
+  // handles it. With work in flight the banner must stay calm — no terminal instruction.
+  await srv.stop();
+  await page.waitForFunction(() => document.getElementById("banner").classList.contains("show"), null, { timeout: 8000 });
+  const goneText = await page.locator("#banner").textContent();
+  check("server gone with the send in flight: calm banner, no terminal instruction",
+    goneText.includes("The agent is handling your send") && !goneText.includes("Resume the grill"), goneText);
+  check("the send note says reconnecting, not server gone", (await page.locator("#send-why").textContent()).includes("reconnecting"), await page.locator("#send-why").textContent());
+  srv = startServe();
+  await page.waitForFunction(() => !document.getElementById("banner").classList.contains("show"), null, { timeout: 5000 });
+  check("the banner clears when the server comes back", true);
+
   // patch 1 — the ack: replies recorded, handled caught up, the next round announced
   patch({
     agent: { status: "waiting", handled: sent.seq, roundPending: sent.seq },
@@ -94,6 +107,16 @@ try {
   check("during drafting the finish button is not flashing as ready", await page.locator("#finish.ready").count() === 0);
   check("and it does not claim every question is settled", !(await page.locator("#finish").getAttribute("title") || "").includes("Every question is settled"));
   check("early finish stays available, labelled as an action", await page.locator("#finish").isEnabled() && (await page.locator("#finish").textContent()) === "Finish grill");
+
+  // The same dead window seen from the drafting side: the ack has landed and the next round is
+  // being written. This is the exact window that used to show "Server gone" in ChatGPT.
+  await srv.stop();
+  await page.waitForFunction(() => document.getElementById("banner").classList.contains("show"), null, { timeout: 8000 });
+  check("server gone while the round is drafted: still the calm in-flight banner",
+    (await page.locator("#banner").textContent()).includes("The agent is handling your send"), await page.locator("#banner").textContent());
+  srv = startServe();
+  await page.waitForFunction(() => !document.getElementById("banner").classList.contains("show"), null, { timeout: 5000 });
+  check("the drafting banner clears when the server comes back", true);
 
   // patch 2 — the round: the new questions land, the hint clears
   // Notification contract: a hidden tab's title flashes and the sound plays when the round
@@ -142,7 +165,9 @@ try {
   check("with every question settled and no round pending the finish button is ready",
     (await page.locator("#finish").getAttribute("title") || "").includes("Every question is settled"));
 
-  check("no console errors during the two-patch turn", errors.length === 0, errors.join(" | "));
+  // net:: errors are the deliberate server-gone fetches from the dead-window checks above.
+  const real = errors.filter((e) => !/net::ERR_/.test(e));
+  check("no console errors during the two-patch turn", real.length === 0, real.join(" | "));
 } finally {
   await browser.close();
   await srv.stop();

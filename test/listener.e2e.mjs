@@ -93,13 +93,25 @@ try {
   await page.unroute("**/listener");
   await unheard();
 
+  // A round being drafted is the same kind of busy: the agent has the send and is writing the
+  // next questions, so a stale heartbeat must not claim nobody is listening.
+  patch({ agent: { status: "waiting", handled: 1, roundPending: 1 } });
+  goQuiet();
+  await page.waitForFunction(() => (document.getElementById("agent-status").textContent || "").includes("drafting the next round"));
+  await page.waitForTimeout(2500);
+  assert.doesNotMatch(await status(), /No agent is listening/, "drafting the next round is not flagged");
+  assert.match(await status(), /drafting the next round/);
+  patch({ agent: { roundPending: null } });
+  goQuiet();
+  await unheard();
+
   // A completed session has no need for a listener, even when its heartbeat is stale.
   patch({ finished: { doc: "docs/listener-design.md" } });
   goQuiet();
   await page.waitForFunction(() => document.getElementById("staged-list").textContent.includes("This grill is finished."));
   assert.doesNotMatch(await status(), /No agent is listening/);
   assert.deepEqual(errors, []);
-  console.log("listener e2e: passed (none → shown, queued send replayed, wait clears it, working not flagged, stale shows again, unknown and finished not flagged)");
+  console.log("listener e2e: passed (none → shown, queued send replayed, wait clears it, working and drafting not flagged, stale shows again, unknown and finished not flagged)");
 } finally {
   try {
     if (waiter && waiter.exitCode === null && waiter.signalCode === null) waiter.kill();

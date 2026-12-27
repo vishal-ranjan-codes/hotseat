@@ -578,9 +578,17 @@ const isVisualizing = () => pendingOfType("visualize").length > 0 || (!!drawing(
 const useSubagent = () => local.subagent !== false;
 const isFinishing = () => pendingOfType("finish").length > 0;
 const allSettled = () => qs().length > 0 && !qs().some(isOpen);
+// The agent is busy with a send the user already pressed: one still unacked, an ack whose next
+// round is being drafted, or handling under way. While the page cannot reach the server this
+// tells "busy with your send" (the tab reconnects by itself) apart from a server that is gone.
+const inFlight = () => {
+  const a = (S && S.agent) || {};
+  return !!lastPending() || a.roundPending != null || a.status === "working";
+};
 // No agent is listening: sends are still accepted, but only queue until one resumes. Not shown
-// while the agent works, since it is busy with a send then rather than waiting for the next.
-const unheard = () => !!S && !S.finished && !gone && !!listener && listener.listening === false && (S.agent || {}).status !== "working";
+// while the agent works or drafts the next round, since it is busy with a send then rather than
+// waiting for the next.
+const unheard = () => !!S && !S.finished && !gone && !!listener && listener.listening === false && (S.agent || {}).status !== "working" && (S.agent || {}).roundPending == null;
 function stagedCount() {
   let n = local.vfeedback.length + typedNotes().length;
   for (const s of Object.values(local.staged)) n += (s.answer ? 1 : 0) + (s.defer ? 1 : 0) + (s.reopen ? 1 : 0) + (s.thread ? s.thread.length : 0);
@@ -617,7 +625,7 @@ function buildActions() {
 function sendState(needStaged = true) {
   const a = (S && S.agent) || {};
   if (locked()) return { disabled: true, why: "" };
-  if (gone) return { disabled: true, why: "server gone" };
+  if (gone) return { disabled: true, why: inFlight() ? "reconnecting — the agent is handling your send" : "server gone" };
   if (needStaged && !stagedCount()) return { disabled: true, why: "" };
   if (a.status === "working") {
     const ms = Date.now() - Date.parse(a.since || 0);
@@ -700,7 +708,13 @@ function withThreadScroll(fn) {
 function renderBanner() {
   const b = $("banner");
   if (S && S.finished) { b.className = "show done"; b.textContent = `Finished · the design doc was written to ${S.finished.doc || S.doc || "the doc path"}${S.finished.visual ? ", the visual to " + S.finished.visual : ""}${S.finished.at ? " at " + timeOf(S.finished.at) : ""}.`; }
-  else if (gone) { b.className = "show"; b.textContent = "Server gone. Resume the grill from the terminal; this tab reconnects by itself."; }
+  else if (gone) {
+    b.className = "show";
+    // With a send in flight the agent is busy with it — the server dying here is the wait-mode
+    // revival gap, not something the user can fix from the terminal.
+    b.textContent = inFlight() ? "The agent is handling your send. This tab reconnects by itself."
+      : "Server gone. Resume the grill from the terminal; this tab reconnects by itself.";
+  }
   else { b.className = ""; b.textContent = ""; }
 }
 function renderHeader() {
@@ -762,7 +776,11 @@ function renderVisual() {
 function renderStatus() {
   const dot = $("agent-dot"), txt = $("agent-status");
   txt.parentElement.title = unheard() ? "Sends are saved. The agent picks them up when it listens again (on resume, it replays them in order)." : "";
-  if (gone) { dot.className = "dot gone"; txt.textContent = "server gone"; return; }
+  if (gone) {
+    if (inFlight()) { dot.className = "dot working"; txt.innerHTML = `<span class="spin"></span> reconnecting · the agent is handling your send`; }
+    else { dot.className = "dot gone"; txt.textContent = "server gone"; }
+    return;
+  }
   if (!S) return;
   const a = S.agent || {};
   if (S.finished) { dot.className = "dot"; txt.textContent = "finished"; document.querySelector("header").classList.remove("working"); return; }

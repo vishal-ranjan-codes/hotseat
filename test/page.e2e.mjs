@@ -432,16 +432,31 @@ try {
   await page.waitForFunction(() => { const f = document.getElementById("finish"); return !!f && f.textContent.includes("Finishing…"); });
   check("finish button shows finishing; staging cleared", await page.locator("#finish").isDisabled() && await page.locator("#finish .spin").count() === 1 && (await page.locator("#send").textContent()) === "Send to Agent");
 
-  // server gone → banner; restart on the same port → banner clears
+  // server gone with the finish send in flight → the calm banner (the agent is handling it);
+  // restart on the same port → banner clears. Idle death shows the real message below.
   await srv.stop();
   await page.waitForFunction(() => document.getElementById("banner").classList.contains("show"), null, { timeout: 8000 });
-  check("server-gone banner", (await page.locator("#banner").textContent()).includes("Server gone"));
+  const goneText = await page.locator("#banner").textContent();
+  check("server-gone banner stays calm while a send is in flight", goneText.includes("The agent is handling your send") && !goneText.includes("Resume the grill"), goneText);
   check("send disabled while gone", await page.locator("#send").isDisabled());
+  check("the send note says reconnecting while in flight", (await page.locator("#send-why").textContent()).includes("reconnecting"), await page.locator("#send-why").textContent());
   srv = startServe();
   const ready2 = JSON.parse(await srv.nth(1));
   check("restart reuses the port", ready2.url === url, ready2.url);
   await page.waitForFunction(() => !document.getElementById("banner").classList.contains("show"), null, { timeout: 5000 });
   check("banner clears when the server is back", true);
+  // with the send acknowledged and nothing in flight, the same death is the real thing
+  s.agent.handled = 6; writeState(s);
+  await page.waitForFunction(() => (document.getElementById("agent-status").textContent || "").includes("handled #6"), null, { timeout: 5000 });
+  await srv.stop();
+  await page.waitForFunction(() => document.getElementById("banner").classList.contains("show"), null, { timeout: 8000 });
+  check("idle server-gone banner names the terminal", (await page.locator("#banner").textContent()).includes("Resume the grill from the terminal"), await page.locator("#banner").textContent());
+  check("and the send note says server gone", (await page.locator("#send-why").textContent()) === "server gone", await page.locator("#send-why").textContent());
+  srv = startServe();
+  const ready3 = JSON.parse(await srv.nth(1));
+  check("the idle restart reuses the port too", ready3.url === url, ready3.url);
+  await page.waitForFunction(() => !document.getElementById("banner").classList.contains("show"), null, { timeout: 5000 });
+  check("banner clears again after the idle restart", true);
 
   // finished state
   s = fixture(); s.agent = { status: "waiting", since: new Date().toISOString(), handled: 6 };
